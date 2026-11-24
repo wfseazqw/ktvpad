@@ -28,8 +28,8 @@ targets:
       properties:
         CFBundleDisplayName: 点歌台
         CFBundleName: KTVPad
-        CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "1.1"
+        CFBundleVersion: "2"
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: true
         UILaunchScreen: {}
@@ -42,3 +42,4 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
         NSPhotoLibraryUsageDescription: 用于选择封面图片（暂未使用）
+
