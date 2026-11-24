@@ -40,14 +40,23 @@ final class FeedModel: ObservableObject {
             do {
                 let list = try await BiliService.shared.search(keyword: full, page: 1)
                 guard self.token == t else { return }
-                self.songs = list
-                if list.isEmpty { self.errorText = "没搜到，换个关键词试试" }
+                let usable = FeedModel.playable(list)
+                self.songs = usable
+                if usable.isEmpty { self.errorText = "没搜到能当单曲唱的结果，换个关键词试试" }
                 self.isLoading = false
             } catch {
                 guard self.token == t else { return }
                 self.errorText = error.localizedDescription
                 self.isLoading = false
             }
+        }
+    }
+
+    /// 搜出来的东西里夹着几小时长的合集视频，点唱会唱仨小时，过滤掉
+    static func playable(_ list: [Song]) -> [Song] {
+        return list.filter { s in
+            if s.seconds == 0 { return true }
+            return s.seconds >= 40 && s.seconds <= 900
         }
     }
 
@@ -63,7 +72,8 @@ final class FeedModel: ObservableObject {
                 let list = try await BiliService.shared.search(keyword: kw, page: self.page)
                 guard self.token == t else { return }
                 let exists = Set(self.songs.map { $0.bvid })
-                self.songs.append(contentsOf: list.filter { !exists.contains($0.bvid) })
+                let more = FeedModel.playable(list).filter { !exists.contains($0.bvid) }
+                self.songs.append(contentsOf: more)
                 self.loadingMore = false
             } catch {
                 guard self.token == t else { return }
