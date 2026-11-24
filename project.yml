@@ -1,0 +1,44 @@
+name: KTVPad
+options:
+  bundleIdPrefix: com.wfseazqw
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    TARGETED_DEVICE_FAMILY: "2"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    ENABLE_BITCODE: "NO"
+    ONLY_ACTIVE_ARCH: "NO"
+targets:
+  KTVPad:
+    type: application
+    platform: iOS
+    sources:
+      - path: KTVPad
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wfseazqw.ktvpad
+        PRODUCT_NAME: KTVPad
+    info:
+      path: Support/Info.plist
+      properties:
+        CFBundleDisplayName: 点歌台
+        CFBundleName: KTVPad
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UIRequiresFullScreen: true
+        UILaunchScreen: {}
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: false
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSupportsIndirectInputEvents: true
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: false
+        NSPhotoLibraryUsageDescription: 用于选择封面图片（暂未使用）

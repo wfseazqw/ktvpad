@@ -1,0 +1,54 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          brew install xcodegen ldid >/dev/null
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project KTVPad.xcodeproj \
+            -scheme KTVPad \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tail -160
+
+      - name: Package ipa
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/KTVPad.app"
+          ls -la "$APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          ldid -S Payload/KTVPad.app/KTVPad
+          codesign -dv Payload/KTVPad.app 2>&1 | head -5 || true
+          zip -qry KTVPad.ipa Payload
+          ls -lh KTVPad.ipa
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: KTVPad.ipa
