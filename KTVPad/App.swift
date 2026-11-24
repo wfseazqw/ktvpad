@@ -8,6 +8,7 @@ struct KTVPadApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
+                .environmentObject(LibraryStore.shared)
                 .preferredColorScheme(.dark)
         }
     }
