@@ -118,7 +118,7 @@ final class QueueStore: ObservableObject {
     }
 
     func togglePlay() {
-        if player.currentItem == nil, current != nil {
+        if player.player.currentItem == nil, current != nil {
             playCurrent()
             return
         }
