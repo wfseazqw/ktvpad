@@ -1,9 +1,33 @@
 import SwiftUI
 
+enum Tab: String, CaseIterable {
+    case recommend = "推荐"
+    case singer = "歌星"
+    case category = "分类"
+    case playlist = "歌单"
+    case mine = "我的"
+
+    var icon: String {
+        switch self {
+        case .recommend: return "sparkles"
+        case .singer: return "person.2.fill"
+        case .category: return "square.grid.2x2.fill"
+        case .playlist: return "music.note.list"
+        case .mine: return "person.crop.circle"
+        }
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject var store: QueueStore
-    @StateObject private var search = SearchModel()
+    @EnvironmentObject var lib: LibraryStore
+
+    @StateObject private var feed = FeedModel()
+    @State private var tab: Tab = .recommend
+    @State private var searchText = ""
+    @State private var sourceType = 0
     @State private var showSettings = false
+    @State private var showQueue = true
     @State private var idleCount = 0
 
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -11,15 +35,33 @@ struct RootView: View {
     var body: some View {
         ZStack {
             HStack(spacing: 0) {
-                LeftRail(search: search, showSettings: $showSettings)
-                    .frame(width: 300)
-                Divider().overlay(Color.white.opacity(0.08))
-                ResultGrid(search: search, onPick: { store.enqueue($0) })
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Divider().overlay(Color.white.opacity(0.08))
-                QueuePanel()
-                    .frame(width: 330)
+                SideNav(tab: $tab) { newTab in
+                    feed.clear()
+                    tab = newTab
+                }
+                .frame(width: 158)
+
+                VStack(spacing: 0) {
+                    TopBar(searchText: $searchText,
+                           sourceType: $sourceType,
+                           feedActive: feed.hasRun,
+                           onBack: { feed.clear() },
+                           onSubmit: runSearch,
+                           onTypeChange: { t in
+                               sourceType = t
+                               if feed.hasRun, !searchText.isEmpty { runSearch() }
+                           },
+                           onSettings: { showSettings = true })
+                    Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
+                    content
+                }
+
+                if showQueue {
+                    QueuePanel(onClose: { showQueue = false })
+                        .frame(width: 296)
+                }
             }
+            .background(KTV.bg)
 
             if let song = store.current, store.isFullscreenPlaying {
                 PlayerFullScreenView(song: song, player: store.player.player) {
@@ -29,16 +71,13 @@ struct RootView: View {
                 .transition(.opacity)
             }
         }
-        .background(Color(white: 0.07).ignoresSafeArea())
-        .overlay(alignment: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if !store.isFullscreenPlaying {
-                BottomBar(player: store.player)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 10)
+                PlayerBar(showQueue: $showQueue)
             }
         }
         .simultaneousGesture(TapGesture().onEnded { resetIdle() })
-        .onChange(of: search.keyword) { _ in resetIdle() }
+        .onChange(of: searchText) { _ in resetIdle() }
         .onReceive(ticker) { _ in tick() }
         .sheet(isPresented: $showSettings) {
             SettingsView()
@@ -46,7 +85,48 @@ struct RootView: View {
         }
     }
 
-    /// 无操作计时：到点自动进全屏
+    // MARK: - 内容区
+
+    @ViewBuilder private var content: some View {
+        if feed.hasRun {
+            FeedResultView(feed: feed, onBack: { feed.clear() }, onPick: pick, onTop: top)
+        } else {
+            switch tab {
+            case .recommend:
+                RecommendView(onRun: runFromTab, onPick: pick)
+            case .singer:
+                SingerView(onRun: runFromTab)
+            case .category:
+                CategoryView(onRun: runFromTab)
+            case .playlist:
+                PlaylistView(onPick: pick, onTop: top)
+            case .mine:
+                MineView()
+            }
+        }
+    }
+
+    private func runSearch() {
+        let kw = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty else { return }
+        feed.run(kw, type: sourceType)
+    }
+
+    private func runFromTab(_ keyword: String) {
+        searchText = keyword
+        feed.run(keyword, type: sourceType)
+    }
+
+    private func pick(_ song: Song) {
+        store.enqueue(song)
+    }
+
+    private func top(_ song: Song) {
+        store.topNext(song)
+    }
+
+    // MARK: - 闲置计时
+
     private func tick() {
         guard store.current != nil, !store.isFullscreenPlaying else { return }
         guard store.autoFullscreenSeconds > 0 else { return }
@@ -64,368 +144,411 @@ struct RootView: View {
     }
 }
 
-// MARK: - 左侧：搜索
+// MARK: - 左侧导航
 
-private struct LeftRail: View {
-    @ObservedObject var search: SearchModel
-    @Binding var showSettings: Bool
-
-    private let presets = ["伴奏", "KTV", "MV", "现场版", "粤语", "经典老歌"]
+private struct SideNav: View {
+    @Binding var tab: Tab
+    var onSelect: (Tab) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 8) {
-                Image(systemName: "music.note.list")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(.pink)
-                Text("点歌台")
-                    .font(.system(size: 22, weight: .bold))
-            }
-            .padding(.top, 24)
-
-            VStack(spacing: 10) {
-                TextField("歌名、歌手、拼音首字母", text: $search.keyword)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 17))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(Color(white: 0.15))
-                    .cornerRadius(10)
-                    .onSubmit { search.search(reset: true) }
-                    .submitLabel(.search)
-
-                Button {
-                    search.search(reset: true)
-                } label: {
-                    Text(search.isLoading ? "搜索中…" : "搜 索")
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.pink.opacity(search.isLoading ? 0.4 : 0.85))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(KTV.cardHi)
+                    .frame(width: 34, height: 34)
+                    .overlay(
+                        Image(systemName: "music.mic")
+                            .font(.system(size: 15))
+                            .foregroundColor(KTV.dim)
+                    )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("点歌台")
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundColor(.white)
-                        .cornerRadius(10)
+                    Text("iPad KTV")
+                        .font(.system(size: 10))
+                        .foregroundColor(KTV.dim)
                 }
-                .disabled(search.isLoading)
+                Spacer(minLength: 0)
             }
+            .padding(.top, 22)
+            .padding(.horizontal, 16)
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text("快捷关键词")
-                    .font(.system(size: 13))
-                    .foregroundColor(.white.opacity(0.5))
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 8)], spacing: 8) {
-                    ForEach(presets, id: \.self) { p in
-                        Button {
-                            search.keyword = p
-                            search.search(reset: true)
-                        } label: {
-                            Text(p)
-                                .font(.system(size: 14))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                .background(Color(white: 0.16))
-                                .foregroundColor(.white.opacity(0.85))
-                                .cornerRadius(8)
+            VStack(spacing: 6) {
+                ForEach(Tab.allCases, id: \.self) { item in
+                    Button {
+                        onSelect(item)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: item.icon)
+                                .font(.system(size: 15))
+                                .frame(width: 20)
+                            Text(item.rawValue)
+                                .font(.system(size: 14, weight: tab == item ? .semibold : .regular))
+                            Spacer(minLength: 0)
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 11)
+                        .background(
+                            Group {
+                                if tab == item {
+                                    RoundedRectangle(cornerRadius: 9).fill(KTV.accent)
+                                } else {
+                                    Color.clear
+                                }
+                            }
+                        )
+                        .foregroundColor(tab == item ? .white : .white.opacity(0.7))
                     }
+                    .buttonStyle(.plain)
                 }
             }
-
-            if let err = search.errorText {
-                Text(err)
-                    .font(.system(size: 13))
-                    .foregroundColor(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            .padding(.horizontal, 10)
+            .padding(.top, 26)
 
             Spacer()
 
-            Button {
-                showSettings = true
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "gearshape")
-                    Text("设置")
-                }
-                .font(.system(size: 15))
-                .foregroundColor(.white.opacity(0.7))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 12)
-            }
+            Text("歌源：B 站")
+                .font(.system(size: 10))
+                .foregroundColor(.white.opacity(0.25))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
         }
-        .padding(.horizontal, 20)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color(white: 0.09))
+        .frame(maxHeight: .infinity)
+        .background(KTV.panel)
     }
 }
 
-// MARK: - 中间：结果
+// MARK: - 顶部搜索条
 
-private struct ResultGrid: View {
-    @ObservedObject var search: SearchModel
-    var onPick: (Song) -> Void
+private struct TopBar: View {
+    @Binding var searchText: String
+    @Binding var sourceType: Int
+    let feedActive: Bool
+    var onBack: () -> Void
+    var onSubmit: () -> Void
+    var onTypeChange: (Int) -> Void
+    var onSettings: () -> Void
 
-    private let columns = [GridItem(.adaptive(minimum: 190), spacing: 14)]
+    private let types = ["伴奏", "原唱", "不限"]
 
     var body: some View {
-        ScrollView {
-            if search.results.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "music.mic")
-                        .font(.system(size: 44))
-                        .foregroundColor(.white.opacity(0.25))
-                    Text(search.isLoading ? "正在搜索…" : "输入歌名或歌手，然后点搜索")
-                        .font(.system(size: 16))
-                        .foregroundColor(.white.opacity(0.45))
-                    Text("提示：加“伴奏”两个字，更容易搜到纯伴奏的版本")
-                        .font(.system(size: 13))
-                        .foregroundColor(.white.opacity(0.3))
+        HStack(spacing: 12) {
+            if feedActive {
+                Button(action: onBack) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                        .foregroundColor(.white.opacity(0.8))
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.top, 160)
-            } else {
-                LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(search.results) { song in
-                        SongCell(song: song) { onPick(song) }
-                            .onAppear {
-                                if song.id == search.results.last?.id {
-                                    search.loadMore()
-                                }
-                            }
-                    }
-                }
-                .padding(18)
+                .buttonStyle(.plain)
             }
-        }
-        .background(Color(white: 0.07))
-    }
-}
 
-private struct SongCell: View {
-    let song: Song
-    var onPick: () -> Void
-
-    var body: some View {
-        Button(action: onPick) {
-            VStack(alignment: .leading, spacing: 8) {
-                ZStack(alignment: .bottomTrailing) {
-                    AsyncImage(url: URL(string: song.cover)) { phase in
-                        if let image = phase.image {
-                            image.resizable().aspectRatio(contentMode: .fill)
-                        } else {
-                            Color(white: 0.18)
-                        }
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 14))
+                    .foregroundColor(KTV.dim)
+                TextField("搜索歌曲、歌星", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 15))
+                    .submitLabel(.search)
+                    .onSubmit { onSubmit() }
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(.white.opacity(0.3))
                     }
-                    .frame(height: 108)
-                    .clipped()
-                    .cornerRadius(10)
-
-                    Text(song.duration)
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.black.opacity(0.6))
-                        .foregroundColor(.white)
-                        .cornerRadius(4)
-                        .padding(6)
+                    .buttonStyle(.plain)
                 }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(KTV.card)
+            .cornerRadius(9)
 
-                Text(song.title)
-                    .font(.system(size: 14, weight: .medium))
+            HStack(spacing: 2) {
+                ForEach(0..<types.count, id: \.self) { i in
+                    Button {
+                        if sourceType != i { onTypeChange(i) }
+                    } label: {
+                        Text(types[i])
+                            .font(.system(size: 12, weight: sourceType == i ? .semibold : .regular))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .background(sourceType == i ? Color.white.opacity(0.14) : Color.clear)
+                            .foregroundColor(sourceType == i ? .white : KTV.dim)
+                            .cornerRadius(7)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(2)
+            .background(KTV.card.opacity(0.7))
+            .cornerRadius(9)
+
+            Button(action: onSubmit) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 40, height: 36)
+                    .background(KTV.accent)
                     .foregroundColor(.white)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .frame(height: 38, alignment: .top)
-
-                Text(song.author)
-                    .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.45))
-                    .lineLimit(1)
+                    .cornerRadius(9)
             }
+            .buttonStyle(.plain)
+
+            Button(action: onSettings) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 16))
+                    .frame(width: 34, height: 34)
+                    .foregroundColor(.white.opacity(0.7))
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(KTV.panel)
     }
 }
 
-// MARK: - 右侧：已点
+// MARK: - 右侧已点列表
 
 private struct QueuePanel: View {
     @EnvironmentObject var store: QueueStore
+    var onClose: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 Text("已点")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                 Text("\(store.queue.count) 首")
-                    .font(.system(size: 13))
-                    .foregroundColor(.white.opacity(0.45))
+                    .font(.system(size: 11))
+                    .foregroundColor(KTV.dim)
                 Spacer()
-                if !store.queue.isEmpty {
-                    Button("清空") { store.clearPending() }
-                        .font(.system(size: 13))
-                        .foregroundColor(.white.opacity(0.55))
+                Button("清空") { store.clearPending() }
+                    .font(.system(size: 12))
+                    .foregroundColor(.white.opacity(0.5))
+                    .buttonStyle(.plain)
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.5))
                 }
+                .buttonStyle(.plain)
             }
-            .padding(.top, 24)
+            .padding(.top, 14)
 
             if store.queue.isEmpty {
                 VStack(spacing: 8) {
-                    Image(systemName: "list.bullet")
-                        .font(.system(size: 30))
-                        .foregroundColor(.white.opacity(0.2))
+                    Image(systemName: "text.badge.plus")
+                        .font(.system(size: 26))
+                        .foregroundColor(.white.opacity(0.18))
                     Text("还没点歌")
-                        .font(.system(size: 14))
-                        .foregroundColor(.white.opacity(0.4))
+                        .font(.system(size: 12))
+                        .foregroundColor(.white.opacity(0.35))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     VStack(spacing: 6) {
                         ForEach(Array(store.queue.enumerated()), id: \.element.id) { idx, song in
-                            QueueRow(index: idx, song: song, isCurrent: idx == store.currentIndex) {
-                                store.remove(song)
-                            }
+                            QueueRow(index: idx, song: song, isCurrent: idx == store.currentIndex)
                         }
                     }
+                    .padding(.bottom, 8)
                 }
             }
 
             if !store.status.isEmpty {
                 Text(store.status)
-                    .font(.system(size: 12))
-                    .foregroundColor(.orange)
+                    .font(.system(size: 11))
+                    .foregroundColor(Color(red: 1.0, green: 0.65, blue: 0.35))
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 6)
             }
         }
-        .padding(.horizontal, 16)
-        .background(Color(white: 0.09))
+        .padding(.horizontal, 12)
+        .frame(maxHeight: .infinity)
+        .background(KTV.panel)
     }
 }
 
 private struct QueueRow: View {
+    @EnvironmentObject var store: QueueStore
     let index: Int
     let song: Song
     let isCurrent: Bool
-    var onDelete: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text(isCurrent ? "唱" : "\(index + 1)")
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
                 .foregroundColor(isCurrent ? .white : .white.opacity(0.5))
-                .frame(width: 26, height: 26)
-                .background(isCurrent ? Color.pink : Color(white: 0.18))
-                .cornerRadius(13)
+                .frame(width: 24, height: 24)
+                .background(
+                    Group {
+                        if isCurrent {
+                            RoundedRectangle(cornerRadius: 12).fill(KTV.accent)
+                        } else {
+                            RoundedRectangle(cornerRadius: 12).fill(KTV.cardHi)
+                        }
+                    }
+                )
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.white)
                     .lineLimit(2)
                 Text(song.author)
-                    .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.4))
+                    .font(.system(size: 10))
+                    .foregroundColor(KTV.dim)
                     .lineLimit(1)
             }
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 2)
 
             if !isCurrent {
-                Button(action: onDelete) {
+                Button { store.moveToNext(song) } label: {
+                    Image(systemName: "arrow.up.to.line")
+                        .font(.system(size: 13))
+                        .foregroundColor(.white.opacity(0.32))
+                }
+                .buttonStyle(.plain)
+
+                Button { store.remove(song) } label: {
                     Image(systemName: "minus.circle")
-                        .font(.system(size: 16))
-                        .foregroundColor(.white.opacity(0.35))
+                        .font(.system(size: 13))
+                        .foregroundColor(.white.opacity(0.32))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: isCurrent ? 0.16 : 0.12)))
+        .padding(.vertical, 7)
+        .padding(.horizontal, 9)
+        .background(RoundedRectangle(cornerRadius: 8)
+            .fill(isCurrent ? Color.white.opacity(0.09) : Color.white.opacity(0.04)))
     }
 }
 
 // MARK: - 底部控制条
 
-private struct BottomBar: View {
-    @ObservedObject var player: PlayerController
+private struct PlayerBar: View {
     @EnvironmentObject var store: QueueStore
+    @EnvironmentObject var lib: LibraryStore
+    @Binding var showQueue: Bool
+
     @State private var dragging = false
     @State private var dragValue: Double = 0
 
     var body: some View {
-        HStack(spacing: 14) {
+        VStack(spacing: 6) {
             if let song = store.current {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(song.title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(player.duration > 0
-                         ? "\(timeText(dragging ? dragValue : player.progress)) / \(timeText(player.duration))"
-                         : "正在准备…")
-                        .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.45))
-                }
-                .frame(width: 260, alignment: .leading)
-
-                Slider(value: Binding(
-                    get: { dragging ? dragValue : player.progress },
-                    set: { if dragging { dragValue = $0 } }
-                ), in: 0...(max(player.duration, 1))) { editing in
-                    dragging = editing
-                    if !editing { player.seek(to: dragValue) }
-                }
-                .tint(.pink)
-
-                Button {
-                    store.togglePlay()
-                } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 20))
-                        .frame(width: 44, height: 44)
-                        .foregroundColor(.white)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    store.playNext()
-                } label: {
-                    Image(systemName: "forward.end.fill")
-                        .font(.system(size: 18))
-                        .frame(width: 44, height: 44)
-                        .foregroundColor(.white.opacity(0.9))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        store.isFullscreenPlaying = true
+                HStack(spacing: 10) {
+                    Slider(value: Binding(
+                        get: { dragging ? dragValue : store.player.progress },
+                        set: { if dragging { dragValue = $0 } }
+                    ), in: 0...(max(store.player.duration, 1))) { editing in
+                        dragging = editing
+                        if !editing { store.player.seek(to: dragValue) }
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        Text("全屏")
-                    }
-                    .font(.system(size: 14, weight: .medium))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Color(white: 0.2))
-                    .foregroundColor(.white)
-                    .cornerRadius(9)
+                    .tint(Color(red: 1.0, green: 0.6, blue: 0.3))
+
+                    Text("\(timeText(dragging ? dragValue : store.player.progress)) / \(timeText(store.player.duration))")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(KTV.dim)
+                        .frame(width: 82, alignment: .trailing)
                 }
-                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+
+                HStack(spacing: 10) {
+                    CoverImage(urlString: song.cover)
+                        .frame(width: 88, height: 50)
+                        .clipped()
+                        .cornerRadius(6)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(song.title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        Text(song.author)
+                            .font(.system(size: 11))
+                            .foregroundColor(KTV.dim)
+                            .lineLimit(1)
+                    }
+                    .frame(width: 190, alignment: .leading)
+
+                    Spacer(minLength: 4)
+
+                    barButton(store.player.isPlaying ? "暂停" : "继续",
+                              icon: store.player.isPlaying ? "pause.fill" : "play.fill") {
+                        store.togglePlay()
+                    }
+                    barButton("重唱", icon: "arrow.counterclockwise") { store.restart() }
+                    barButton("切歌", icon: "forward.end.fill") { store.playNext() }
+                    barButton(store.player.isMuted ? "取消静音" : "静音",
+                              icon: store.player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+                        store.toggleMute()
+                    }
+                    barButton(lib.isFavorite(song) ? "已收藏" : "收藏",
+                              icon: lib.isFavorite(song) ? "heart.fill" : "heart") {
+                        lib.toggleFavorite(song)
+                    }
+                    barButton("已点 \(store.queue.count)", icon: "list.bullet") {
+                        withAnimation(.easeInOut(duration: 0.2)) { showQueue.toggle() }
+                    }
+                    barButton("全屏", icon: "arrow.up.left.and.arrow.down.right") {
+                        withAnimation(.easeInOut(duration: 0.25)) { store.isFullscreenPlaying = true }
+                    }
+
+                    Spacer(minLength: 4)
+                }
+                .padding(.horizontal, 16)
             } else {
-                Text("点一首歌开始唱")
-                    .font(.system(size: 14))
-                    .foregroundColor(.white.opacity(0.4))
-                Spacer()
+                HStack {
+                    Image(systemName: "music.mic")
+                        .font(.system(size: 15))
+                        .foregroundColor(.white.opacity(0.3))
+                    Text("点一首歌开始唱")
+                        .font(.system(size: 13))
+                        .foregroundColor(.white.opacity(0.4))
+                    Spacer()
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { showQueue.toggle() }
+                    } label: {
+                        Text("已点 \(store.queue.count)")
+                            .font(.system(size: 12))
+                            .foregroundColor(.white.opacity(0.6))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(white: 0.13)))
+        .padding(.vertical, 8)
+        .background(KTV.panel.opacity(0.98).ignoresSafeArea(edges: .bottom))
+    }
+
+    private func barButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .medium))
+                Text(title)
+                    .font(.system(size: 10))
+                    .lineLimit(1)
+            }
+            .foregroundColor(.white.opacity(0.85))
+            .frame(width: 58, height: 50)
+            .background(KTV.card.opacity(0.55))
+            .cornerRadius(8)
+        }
+        .buttonStyle(.plain)
     }
 
     private func timeText(_ seconds: Double) -> String {
