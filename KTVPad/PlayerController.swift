@@ -6,6 +6,7 @@ final class PlayerController: ObservableObject {
     let player = AVPlayer()
 
     @Published var isPlaying = false
+    @Published var isMuted = false
     @Published var progress: Double = 0
     @Published var duration: Double = 0
     @Published var failure: String?
@@ -91,6 +92,19 @@ final class PlayerController: ObservableObject {
     func pause() {
         player.pause()
         isPlaying = false
+    }
+
+    /// 重唱：回到开头接着唱
+    func restart() {
+        guard player.currentItem != nil else { return }
+        player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        player.play()
+        isPlaying = true
+    }
+
+    func toggleMute() {
+        isMuted.toggle()
+        player.isMuted = isMuted
     }
 
     func stop() {
