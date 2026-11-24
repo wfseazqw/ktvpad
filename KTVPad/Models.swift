@@ -2,7 +2,7 @@ import Foundation
 
 /// 一首歌（来自 B 站搜索结果）
 struct Song: Identifiable, Codable, Hashable {
-    let id: UUID
+    var id: UUID
     var bvid: String
     var title: String
     var author: String
