@@ -42,12 +42,20 @@ final class QueueStore: ObservableObject {
     // MARK: - 队列操作
 
     func enqueue(_ song: Song) {
-        queue.append(song)
+        queue.append(unique(song))
         if currentIndex < 0 {
             playNext()
         } else {
             status = "已加入：\(song.title)"
         }
+    }
+
+    /// 同一首歌可以点两次，但 id 要岔开，不然列表会串
+    private func unique(_ song: Song) -> Song {
+        guard queue.contains(where: { $0.id == song.id }) else { return song }
+        var copy = song
+        copy.id = UUID()
+        return copy
     }
 
     func remove(_ song: Song) {
@@ -65,11 +73,45 @@ final class QueueStore: ObservableObject {
             queue.removeAll()
             currentIndex = -1
             player.stop()
+            status = "已清空待唱列表"
             return
         }
         queue = [keep]
         currentIndex = 0
         status = "已清空待唱列表"
+    }
+
+    /// 顶歌：插到“下一首”的位置
+    func topNext(_ song: Song) {
+        guard currentIndex >= 0 else {
+            enqueue(song)
+            return
+        }
+        let idx = min(currentIndex + 1, queue.count)
+        queue.insert(unique(song), at: idx)
+        status = "顶歌：\(song.title) 排到下一首"
+    }
+
+    /// 把已点列表里的某首挪到“下一首”
+    func moveToNext(_ song: Song) {
+        guard let idx = queue.firstIndex(where: { $0.id == song.id }) else { return }
+        if idx == currentIndex {
+            status = "这首正在唱，不用顶"
+            return
+        }
+        let s = queue.remove(at: idx)
+        if idx < currentIndex { currentIndex -= 1 }
+        let target = min(currentIndex + 1, queue.count)
+        queue.insert(s, at: target)
+        status = "已顶歌：\(s.title)"
+    }
+
+    func restart() {
+        player.restart()
+    }
+
+    func toggleMute() {
+        player.toggleMute()
     }
 
     // MARK: - 播放
@@ -109,6 +151,7 @@ final class QueueStore: ObservableObject {
                 let info = try await self.service.stream(for: song.bvid)
                 guard self.playToken == token else { return }
                 self.player.load(url: info.url, referer: info.referer)
+                LibraryStore.shared.record(song)
                 self.status = ""
             } catch {
                 guard self.playToken == token else { return }
