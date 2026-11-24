@@ -39,4 +39,14 @@ struct Song: Identifiable, Codable, Hashable {
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    /// "4:30" / "1:04:30" 转秒；解析不出来返回 0
+    var seconds: Int {
+        let parts = duration.split(separator: ":").compactMap { Int($0) }
+        switch parts.count {
+        case 3: return parts[0] * 3600 + parts[1] * 60 + parts[2]
+        case 2: return parts[0] * 60 + parts[1]
+        default: return 0
+        }
+    }
 }
