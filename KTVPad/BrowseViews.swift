@@ -67,7 +67,6 @@ struct SongTile: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { onPick() }
-        .onLongPressGesture(minimumDuration: 0.5) { onTop?() }
     }
 }
 
@@ -115,7 +114,7 @@ struct FeedResultView: View {
                     .foregroundColor(.white)
                     .lineLimit(1)
 
-                Text("轻点加入已点 · 长按顶到下一首")
+                Text("轻点加入已点 · 顶歌在右侧列表点 ↑")
                     .font(.system(size: 11))
                     .foregroundColor(KTV.dim)
 
