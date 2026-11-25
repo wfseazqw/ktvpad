@@ -8,11 +8,12 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "15.0"
-    TARGETED_DEVICE_FAMILY: "2"
+    TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
     ENABLE_BITCODE: "NO"
     ONLY_ACTIVE_ARCH: "NO"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 targets:
   KTVPad:
     type: application
@@ -26,15 +27,19 @@ targets:
     info:
       path: Support/Info.plist
       properties:
-        CFBundleDisplayName: 点歌台
+        CFBundleDisplayName: 随心K
         CFBundleName: KTVPad
-        CFBundleShortVersionString: "1.2"
-        CFBundleVersion: "4"
+        CFBundleShortVersionString: "1.3"
+        CFBundleVersion: "5"
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: true
         UILaunchScreen: {}
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
@@ -42,4 +47,3 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
         NSPhotoLibraryUsageDescription: 用于选择封面图片（暂未使用）
-

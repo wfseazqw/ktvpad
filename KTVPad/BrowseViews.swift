@@ -89,8 +89,11 @@ struct SongGrid: View {
     var onPick: (Song) -> Void
     var onLoadMore: (() -> Void)? = nil
 
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
+
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 16) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 128 : 150), spacing: 12)], spacing: 14) {
             ForEach(songs) { song in
                 SongTile(song: song, onPick: { onPick(song) })
                     .onAppear {
@@ -106,6 +109,9 @@ struct SongRow: View {
     let index: Int
     let song: Song
     var onPick: () -> Void
+
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -125,7 +131,7 @@ struct SongRow: View {
                 .font(.system(size: 12))
                 .foregroundColor(KTV.dim)
                 .lineLimit(1)
-                .frame(maxWidth: 150, alignment: .trailing)
+                .frame(maxWidth: compact ? 84 : 150, alignment: .trailing)
 
             Text(song.duration)
                 .font(.system(size: 11, design: .monospaced))
@@ -156,6 +162,9 @@ struct FeedResultView: View {
     var onPick: (Song) -> Void
 
     @State private var asList = false
+
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -198,8 +207,8 @@ struct FeedResultView: View {
                 .background(KTV.card)
                 .cornerRadius(8)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.horizontal, compact ? 12 : 20)
+            .padding(.vertical, compact ? 9 : 12)
 
             ScrollView {
                 if feed.songs.isEmpty && !feed.isLoading {
@@ -222,10 +231,10 @@ struct FeedResultView: View {
                                 }
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, compact ? 8 : 16)
                 } else {
                     SongGrid(songs: feed.songs, onPick: onPick, onLoadMore: { feed.loadMore() })
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, compact ? 12 : 20)
                 }
             }
             .padding(.bottom, 12)
@@ -242,6 +251,9 @@ struct RecommendView: View {
 
     @State private var bannerIndex = 0
 
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
+
     private let banners: [(String, String, String, [Color])] = [
         ("团建必点", "MUST-HAVE SONGS FOR TEAM BUILDING", "团建",
          [Color(red: 0.13, green: 0.24, blue: 0.68), Color(red: 0.52, green: 0.16, blue: 0.55)]),
@@ -255,7 +267,7 @@ struct RecommendView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: compact ? 14 : 20) {
                 carousel
 
                 RankBlock(title: "翻升榜", keyword: "热门伴奏", onPick: onPick)
@@ -291,35 +303,46 @@ struct RecommendView: View {
     }
 
     private var carousel: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                Button { if bannerIndex > 0 { bannerIndex -= 1 } } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .bold))
-                        .frame(width: 22, height: 124)
-                        .foregroundColor(.white.opacity(bannerIndex > 0 ? 0.7 : 0.2))
-                }
-                .buttonStyle(.plain)
-
-                sideCard(bannerIndex - 1)
-
+        VStack(spacing: 8) {
+            if compact {
                 BannerCard(title: banners[bannerIndex].0,
                            subtitle: banners[bannerIndex].1,
                            colors: banners[bannerIndex].3) { onRun(banners[bannerIndex].2) }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 176)
+                    .frame(height: 132)
+                    .padding(.horizontal, 12)
+                    .contentShape(Rectangle())
+                    .onTapGesture { bannerIndex = (bannerIndex + 1) % banners.count }
+            } else {
+                HStack(spacing: 10) {
+                    Button { if bannerIndex > 0 { bannerIndex -= 1 } } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 14, weight: .bold))
+                            .frame(width: 22, height: 124)
+                            .foregroundColor(.white.opacity(bannerIndex > 0 ? 0.7 : 0.2))
+                    }
+                    .buttonStyle(.plain)
 
-                sideCard(bannerIndex + 1)
+                    sideCard(bannerIndex - 1)
 
-                Button { if bannerIndex < banners.count - 1 { bannerIndex += 1 } } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .bold))
-                        .frame(width: 22, height: 124)
-                        .foregroundColor(.white.opacity(bannerIndex < banners.count - 1 ? 0.7 : 0.2))
+                    BannerCard(title: banners[bannerIndex].0,
+                               subtitle: banners[bannerIndex].1,
+                               colors: banners[bannerIndex].3) { onRun(banners[bannerIndex].2) }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 176)
+
+                    sideCard(bannerIndex + 1)
+
+                    Button { if bannerIndex < banners.count - 1 { bannerIndex += 1 } } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 14, weight: .bold))
+                            .frame(width: 22, height: 124)
+                            .foregroundColor(.white.opacity(bannerIndex < banners.count - 1 ? 0.7 : 0.2))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 16)
 
             HStack(spacing: 6) {
                 ForEach(banners.indices, id: \.self) { i in
@@ -339,13 +362,17 @@ struct BannerCard: View {
     let colors: [Color]
     var action: () -> Void
 
+    @Environment(\.horizontalSizeClass) private var hSize
+
     var body: some View {
         Button(action: action) {
             ZStack(alignment: .bottomLeading) {
                 LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
-                        .font(.system(size: 28, weight: .heavy))
+                        .font(.system(size: hSize == .compact ? 20 : 28, weight: .heavy))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .foregroundColor(.white)
                     Text(subtitle)
                         .font(.system(size: 8, weight: .medium))
@@ -366,6 +393,9 @@ struct RankBlock: View {
 
     @StateObject private var feed = FeedModel()
 
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
+
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             ZStack(alignment: .bottomLeading) {
@@ -382,7 +412,7 @@ struct RankBlock: View {
                 }
                 .padding(12)
             }
-            .frame(width: 128, height: 122)
+            .frame(width: compact ? 96 : 128, height: 122)
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
             if feed.songs.isEmpty {
@@ -391,7 +421,7 @@ struct RankBlock: View {
                     .foregroundColor(KTV.dim)
                     .frame(maxWidth: .infinity, minHeight: 122)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 0) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: compact ? 2 : 3), spacing: 0) {
                     ForEach(Array(feed.songs.prefix(9).enumerated()), id: \.element.id) { idx, song in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
@@ -418,7 +448,7 @@ struct RankBlock: View {
                 }
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, compact ? 12 : 20)
         .onAppear {
             if !feed.hasRun { feed.run(keyword, type: 2) }
         }
@@ -434,6 +464,9 @@ struct SingerView: View {
     @State private var jumpLetter = "A"
     @State private var jumpTick = UUID()
 
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -441,9 +474,9 @@ struct SingerView: View {
                     ForEach(SingerData.tabs, id: \.self) { item in
                         Button { tab = item } label: {
                             Text(item)
-                                .font(.system(size: 14, weight: tab == item ? .semibold : .regular))
+                                .font(.system(size: compact ? 12 : 14, weight: tab == item ? .semibold : .regular))
                                 .foregroundColor(tab == item ? .white : .white.opacity(0.6))
-                                .frame(width: 116, height: 38)
+                                .frame(width: compact ? 86 : 116, height: 38)
                                 .background(
                                     Group {
                                         if tab == item {
@@ -468,7 +501,7 @@ struct SingerView: View {
                         jumpTick = UUID()
                     } label: {
                         Text(letter)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: compact ? 9 : 12, weight: .medium))
                             .foregroundColor(.white.opacity(0.55))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
@@ -481,7 +514,7 @@ struct SingerView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 156), spacing: 12)], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 132 : 156), spacing: 12)], spacing: 12) {
                         ForEach(SingerData.list(tab: tab)) { s in
                             Button { onRun(s.name) } label: {
                                 HStack(spacing: 10) {
@@ -513,7 +546,7 @@ struct SingerView: View {
                             .id(s.name)
                         }
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, compact ? 12 : 20)
                     .padding(.bottom, 20)
                 }
                 .onChange(of: jumpTick) { _ in
@@ -536,6 +569,7 @@ struct CategoryView: View {
 
     @StateObject private var feed = FeedModel()
     @State private var selected = CategoryData.items[0].title
+    @State private var asGrid = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -576,6 +610,25 @@ struct CategoryView: View {
                     .font(.system(size: 11))
                     .foregroundColor(KTV.dim)
                 Spacer()
+
+                HStack(spacing: 10) {
+                    Button { asGrid = false } label: {
+                        Image(systemName: "list.bullet")
+                            .font(.system(size: 15))
+                            .foregroundColor(asGrid ? .white.opacity(0.32) : .white.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                    Button { asGrid = true } label: {
+                        Image(systemName: "square.grid.2x2")
+                            .font(.system(size: 14))
+                            .foregroundColor(asGrid ? .white.opacity(0.85) : .white.opacity(0.32))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(KTV.card)
+                .cornerRadius(8)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 8)
@@ -587,6 +640,9 @@ struct CategoryView: View {
                         .foregroundColor(KTV.dim)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 100)
+                } else if asGrid {
+                    SongGrid(songs: feed.songs, onPick: onPick, onLoadMore: { feed.loadMore() })
+                        .padding(.horizontal, 20)
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(feed.songs.enumerated()), id: \.element.id) { idx, song in
@@ -613,6 +669,9 @@ struct CategoryView: View {
 struct PlaylistView: View {
     var onRun: (String) -> Void
 
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -620,7 +679,7 @@ struct PlaylistView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.white)
 
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 6), spacing: 16) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: compact ? 2 : 6), spacing: compact ? 12 : 16) {
                     ForEach(PlaylistData.items) { item in
                         Button { onRun(item.keyword) } label: {
                             VStack(alignment: .leading, spacing: 8) {
@@ -664,7 +723,7 @@ struct PlaylistView: View {
                     }
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, compact ? 14 : 20)
             .padding(.vertical, 18)
         }
         .background(KTV.bg)
@@ -676,6 +735,9 @@ struct PlaylistView: View {
 struct MineView: View {
     @EnvironmentObject var lib: LibraryStore
     var onPick: (Song) -> Void
+
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
 
     private let tabs = ["收藏", "最近唱过"]
     @State private var tab = 0
@@ -739,7 +801,7 @@ struct MineView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 110)
                 } else {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: compact ? 2 : 5), spacing: 10) {
                         ForEach(songs) { song in
                             SongTextCard(song: song,
                                          isFavorite: lib.isFavorite(song),
@@ -747,7 +809,7 @@ struct MineView: View {
                                          onHeart: { lib.toggleFavorite(song) })
                         }
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, compact ? 12 : 20)
                     .padding(.bottom, 16)
                 }
             }

@@ -8,6 +8,9 @@ struct SettingsView: View {
     private let sections = ["播放设置", "全屏", "提示", "数据", "关于"]
     @State private var section = 0
 
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
@@ -29,59 +32,101 @@ struct SettingsView: View {
 
             Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
 
-            HStack(spacing: 0) {
-                VStack(alignment: .trailing, spacing: 4) {
-                    ForEach(0..<sections.count, id: \.self) { i in
-                        Button {
-                            section = i
-                        } label: {
-                            HStack(spacing: 10) {
-                                Spacer(minLength: 0)
+            if compact {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(0..<sections.count, id: \.self) { i in
+                            Button {
+                                section = i
+                            } label: {
                                 Text(sections[i])
-                                    .font(.system(size: 15, weight: section == i ? .semibold : .regular))
-                                    .foregroundColor(section == i ? .white : .white.opacity(0.55))
-                                Circle()
-                                    .fill(section == i ? KTV.accentFlat : Color.clear)
-                                    .frame(width: 7, height: 7)
+                                    .font(.system(size: 13, weight: section == i ? .semibold : .regular))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        Group {
+                                            if section == i {
+                                                Capsule().fill(KTV.accent)
+                                            } else {
+                                                Capsule().fill(Color.white.opacity(0.06))
+                                            }
+                                        }
+                                    )
+                                    .foregroundColor(section == i ? .white : .white.opacity(0.6))
                             }
-                            .padding(.vertical, 13)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
-                    Spacer()
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 28)
-                .frame(width: 190)
 
-                Rectangle().fill(Color.white.opacity(0.07)).frame(width: 1)
+                Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(sections[section])
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(.bottom, 14)
-
-                        Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
-
-                        Group {
-                            switch section {
-                            case 0: playSection
-                            case 1: fullscreenSection
-                            case 2: promptSection
-                            case 3: dataSection
-                            default: aboutSection
+                    sectionContent
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 18)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    VStack(alignment: .trailing, spacing: 4) {
+                        ForEach(0..<sections.count, id: \.self) { i in
+                            Button {
+                                section = i
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Spacer(minLength: 0)
+                                    Text(sections[i])
+                                        .font(.system(size: 15, weight: section == i ? .semibold : .regular))
+                                        .foregroundColor(section == i ? .white : .white.opacity(0.55))
+                                    Circle()
+                                        .fill(section == i ? KTV.accentFlat : Color.clear)
+                                        .frame(width: 7, height: 7)
+                                }
+                                .padding(.vertical, 13)
                             }
+                            .buttonStyle(.plain)
                         }
+                        Spacer()
                     }
-                    .padding(.horizontal, 26)
-                    .padding(.vertical, 24)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 28)
+                    .frame(width: 190)
+
+                    Rectangle().fill(Color.white.opacity(0.07)).frame(width: 1)
+
+                    ScrollView {
+                        sectionContent
+                            .padding(.horizontal, 26)
+                            .padding(.vertical, 24)
+                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(KTV.panel)
+    }
+
+    @ViewBuilder private var sectionContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(sections[section])
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(.white)
+                .padding(.bottom, 14)
+
+            Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
+
+            Group {
+                switch section {
+                case 0: playSection
+                case 1: fullscreenSection
+                case 2: promptSection
+                case 3: dataSection
+                default: aboutSection
+                }
+            }
+        }
     }
 
     // MARK: - 播放设置
@@ -205,7 +250,7 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            infoLine("版本", "1.2（build 4）")
+            infoLine("版本", "1.3（build 5）")
             infoLine("歌源", "B 站公开搜索结果，不登录、不下载")
             infoLine("音源", "360P 视频，边下边播")
             infoLine("升降调", "还没做，下一版再加")
@@ -220,14 +265,14 @@ struct SettingsView: View {
     // MARK: - 小组件
 
     private func row<Content: View>(_ title: String, detail: String, @ViewBuilder trailing: () -> Content) -> some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: compact ? 10 : 16) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 14))
                     .foregroundColor(.white.opacity(0.9))
                 if !detail.isEmpty {
                     Text(detail)
-                        .font(.system(size: 11))
+                        .font(.system(size: compact ? 10 : 11))
                         .foregroundColor(KTV.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
