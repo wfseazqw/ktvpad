@@ -33,7 +33,6 @@ final class QueueStore: ObservableObject {
     let player = PlayerController()
     private let service = BiliService.shared
     private var playToken = UUID()
-    private var bag = Set<AnyCancellable>()
 
     init() {
         let d = UserDefaults.standard
@@ -56,12 +55,6 @@ final class QueueStore: ObservableObject {
             defaultSourceType = d.integer(forKey: "defaultSourceType")
         }
         player.setVolume(startVolume)
-        // 播放器的进度/暂停/静音变化要能传到界面，转发一下
-        player.objectWillChange
-            .sink { [weak self] _ in
-                self?.objectWillChange.send()
-            }
-            .store(in: &bag)
         player.onFinish = { [weak self] in
             Task { @MainActor in self?.playNext(auto: true) }
         }
