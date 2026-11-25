@@ -78,7 +78,7 @@ struct RootView: View {
                     QueuePanel(onClose: {
                         withAnimation(.easeInOut(duration: 0.2)) { showQueue = false }
                     })
-                    .frame(width: compact ? 320 : 296)
+                    .frame(width: compact ? 300 : 296)
                     .frame(maxHeight: .infinity)
                 }
                 .transition(.move(edge: .trailing))
@@ -233,10 +233,15 @@ private struct SideNav: View {
                             Button {
                                 onSelect(item)
                             } label: {
-                                Image(systemName: item.icon)
-                                    .font(.system(size: 17))
-                                    .frame(width: 42, height: 42)
-                                    .background(
+                                VStack(spacing: 2) {
+                                    Image(systemName: item.icon)
+                                        .font(.system(size: 15))
+                                    Text(item.rawValue)
+                                        .font(.system(size: 9))
+                                        .lineLimit(1)
+                                }
+                                .frame(width: 42, height: 46)
+                                .background(
                                         Group {
                                             if tab == item {
                                                 RoundedRectangle(cornerRadius: 9).fill(KTV.accent)
