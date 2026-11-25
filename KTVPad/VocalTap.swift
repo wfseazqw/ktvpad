@@ -24,12 +24,10 @@ enum VocalTap {
                 storage.pointee = clientInfo
             },
             finalize: { tap in
-                if let p = MTAudioProcessingTapGetStorage(tap) {
-                    Unmanaged<VocalTapContext>.fromOpaque(p).release()
-                }
+                Unmanaged<VocalTapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release()
             },
             prepare: { tap, _, format in
-                guard let p = MTAudioProcessingTapGetStorage(tap) else { return }
+                let p = MTAudioProcessingTapGetStorage(tap)
                 let ctx = Unmanaged<VocalTapContext>.fromOpaque(p).takeUnretainedValue()
                 let asbd = format.pointee
                 ctx.isFloat = (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
@@ -47,7 +45,7 @@ enum VocalTap {
                                                                bufferListInOut, flagsOut,
                                                                nil, numberFramesOut)
                 guard status == noErr else { return }
-                guard let p = MTAudioProcessingTapGetStorage(tap) else { return }
+                let p = MTAudioProcessingTapGetStorage(tap)
                 let ctx = Unmanaged<VocalTapContext>.fromOpaque(p).takeUnretainedValue()
                 guard ctx.enabled else { return }
                 let frames = Int(numberFramesOut.pointee)
@@ -57,8 +55,8 @@ enum VocalTap {
         )
 
         var tap: Unmanaged<MTAudioProcessingTap>?
-        let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks,
-                                                .postEffects, &tap)
+        let flags: MTAudioProcessingTapCreationFlags = 1 << 1 // postEffects
+        let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, flags, &tap)
         guard status == noErr else { return nil }
         return tap?.takeRetainedValue()
     }
@@ -120,3 +118,4 @@ enum VocalTap {
         }
     }
 }
+
