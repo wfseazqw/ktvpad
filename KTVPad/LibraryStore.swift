@@ -59,6 +59,14 @@ final class LibraryStore: ObservableObject {
     private static func load(_ key: String) -> [Song] {
         guard let data = UserDefaults.standard.data(forKey: key),
               let songs = try? JSONDecoder().decode([Song].self, from: data) else { return [] }
-        return songs
+        // 把以前存下来的重复 id 修掉（不然网格会空一格空一行）
+        var seen: Set<UUID> = []
+        var out: [Song] = []
+        for var s in songs {
+            if seen.contains(s.id) { s.id = UUID() }
+            seen.insert(s.id)
+            out.append(s)
+        }
+        return out
     }
 }
