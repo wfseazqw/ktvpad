@@ -5,7 +5,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var lib = LibraryStore.shared
 
-    private let sections = ["播放设置", "全屏", "提示", "数据", "关于"]
+    private let sections = ["播放设置", "全屏", "数据", "关于"]
     @State private var section = 0
 
     @Environment(\.horizontalSizeClass) private var hSize
@@ -121,8 +121,7 @@ struct SettingsView: View {
                 switch section {
                 case 0: playSection
                 case 1: fullscreenSection
-                case 2: promptSection
-                case 3: dataSection
+                case 2: dataSection
                 default: aboutSection
                 }
             }
@@ -194,32 +193,6 @@ struct SettingsView: View {
         .padding(.top, 16)
     }
 
-    // MARK: - 提示
-
-    private var promptSection: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            row("节目提示", detail: "全屏里轮流显示“正在唱”和“下一首”") {
-                Toggle("", isOn: $store.promptEnabled)
-                    .labelsHidden()
-                    .toggleStyle(SwitchToggleStyle(tint: KTV.accentFlat))
-            }
-
-            row("轮换秒数", detail: "\(store.promptSeconds) 秒") {
-                HStack(spacing: 10) {
-                    Button { store.promptSeconds = max(5, store.promptSeconds - 5) } label: { minusBox }
-                        .buttonStyle(.plain)
-                    Button { store.promptSeconds = min(60, store.promptSeconds + 5) } label: { plusBox }
-                        .buttonStyle(.plain)
-                }
-            }
-
-            Text("提示用的是真实歌名：正在唱的那首，和已点里的下一首。")
-                .font(.system(size: 11))
-                .foregroundColor(KTV.dim)
-        }
-        .padding(.top, 16)
-    }
-
     // MARK: - 数据
 
     private var dataSection: some View {
@@ -250,11 +223,11 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            infoLine("版本", "1.4（build 6）")
+            infoLine("版本", "1.5（build 7）")
             infoLine("歌源", "B 站公开搜索结果，不登录、不下载")
             infoLine("音源", "360P 视频，边下边播")
-            infoLine("升降调", "±6 个半音；非原调时声音走第二路音轨")
-            infoLine("原唱/伴唱", "去 B 站换一版接着唱，同一首歌两版都有才行")
+            infoLine("升降调", "±6 个半音；第一次变调会先下一条几兆的音轨，之后在同一首里来回调是秒切")
+            infoLine("原唱/伴唱", "去 B 站换一版接着唱，同一首歌两版都有才行；换的时候旧歌一直放，不黑屏")
             Text("这个 App 只用来自己练歌，歌都来自 B 站公开视频，没有内置曲库。")
                 .font(.system(size: 11))
                 .foregroundColor(KTV.dim)

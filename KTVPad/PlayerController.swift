@@ -5,6 +5,7 @@ import Combine
 final class PlayerController: ObservableObject {
     let player = AVPlayer()
     private let pitchAudio = PitchAudioEngine()
+    private let service = BiliService.shared
 
     @Published var isPlaying = false
     @Published var isMuted = false
@@ -19,16 +20,26 @@ final class PlayerController: ObservableObject {
     var onFinish: (() -> Void)?
     /// 播放出错（用于自动跳下一首）
     var onFailure: (() -> Void)?
-    /// 升降调那一路读不出音频时回调（外面把调归零并提示）
+    /// 变调那一路出错时回调（外面把调归零并提示）
     var onPitchError: ((String) -> Void)?
+    /// 变调音轨正在准备（下载中），外面拿来显示提示
+    var onPitchPreparing: ((String) -> Void)?
 
     private var timeObserver: Any?
     private var observers: [NSObjectProtocol] = []
     private var failureReported = false
     private var currentURL: URL?
-    private var currentReferer = ""
-    /// 升降调时画面等声音准备好再开（autoStartPending）
+    private var currentBVID = ""
+    /// 当前这首歌的本地音轨文件（变调用；AVAssetReader 读不了远程地址）
+    private var pitchFile: URL?
+    private var preparingPitch = false
+    /// 变调时画面等声音准备好再开
     private var autoStartPending = false
+
+    /// 换源预加载
+    private var swapToken = UUID()
+    private var preloadItem: AVPlayerItem?
+    private var preloadObs: NSKeyValueObservation?
 
     init() {
         player.actionAtItemEnd = .pause
@@ -89,16 +100,22 @@ final class PlayerController: ObservableObject {
     deinit {
         if let t = timeObserver { player.removeTimeObserver(t) }
         for o in observers { NotificationCenter.default.removeObserver(o) }
+        preloadObs?.invalidate()
     }
 
+    // MARK: - 载入
+
     /// 载入直链。B 站 CDN 要 Referer，所以塞进 AVURLAsset 的请求头
-    func load(url: URL, referer: String) {
+    func load(url: URL, referer: String, bvid: String) {
+        cancelSwap()
         failure = nil
         failureReported = false
         progress = 0
         duration = 0
         currentURL = url
-        currentReferer = referer
+        currentBVID = bvid
+        pitchFile = nil
+        preparingPitch = false
 
         let headers: [String: String] = [
             "Referer": referer,
@@ -109,30 +126,79 @@ final class PlayerController: ObservableObject {
         item.preferredForwardBufferDuration = 5
         player.replaceCurrentItem(with: item)
         player.volume = Float(volume)
-        // 升降调时画面照放、声音交给第二路
         player.isMuted = isMuted || semitones != 0
 
         if semitones != 0 {
             // 先把第二路音频垫起来，出声后再开画面，免得字幕抢在人声前面
             autoStartPending = true
             isPlaying = false
-            startPitch(at: 0)
-            // 兜底：6 秒还没出声就按原调放，不能一直卡着
-            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-                guard let self = self, self.autoStartPending else { return }
-                self.autoStartPending = false
-                self.semitones = 0
-                self.pitchAudio.stop()
-                self.player.isMuted = self.isMuted
-                self.player.play()
-                self.isPlaying = true
-                self.onPitchError?("调音没准备好")
-            }
+            beginPitch(semitones)
         } else {
             pitchAudio.stop()
             player.play()
             isPlaying = true
         }
+    }
+
+    /// 换源（切原唱/伴奏）：旧歌继续放着，新直链准备好再换，避免黑屏卡顿
+    func swap(to url: URL, referer: String, bvid: String, startAt: Double) {
+        cancelSwap()
+        let token = UUID()
+        swapToken = token
+        failure = nil
+        failureReported = false
+        currentURL = url
+        currentBVID = bvid
+        pitchFile = nil
+        preparingPitch = false
+
+        let headers: [String: String] = [
+            "Referer": referer,
+            "User-Agent": BiliService.userAgent
+        ]
+        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 5
+        preloadItem = item
+
+        // 6 秒还没就绪就直接换，别一直吊着
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let self = self, self.swapToken == token, self.preloadItem === item else { return }
+            self.commitSwap(token: token, item: item, startAt: startAt)
+        }
+
+        preloadObs = item.observe(\.status, options: [.initial, .new]) { [weak self] it, _ in
+            guard it.status == .readyToPlay else { return }
+            DispatchQueue.main.async {
+                guard let self = self, self.swapToken == token else { return }
+                self.commitSwap(token: token, item: it, startAt: startAt)
+            }
+        }
+    }
+
+    private func commitSwap(token: UUID, item: AVPlayerItem, startAt: Double) {
+        guard swapToken == token else { return }
+        preloadObs?.invalidate()
+        preloadObs = nil
+        preloadItem = nil
+        player.replaceCurrentItem(with: item)
+        player.volume = Float(volume)
+        player.isMuted = isMuted || semitones != 0
+        if startAt > 1 {
+            player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600),
+                        toleranceBefore: .positiveInfinity,
+                        toleranceAfter: .positiveInfinity)
+        }
+        player.play()
+        isPlaying = true
+        duration = 0
+    }
+
+    private func cancelSwap() {
+        swapToken = UUID()
+        preloadObs?.invalidate()
+        preloadObs = nil
+        preloadItem = nil
     }
 
     // MARK: - 升降调
@@ -142,32 +208,80 @@ final class PlayerController: ObservableObject {
         let v = max(-6, min(6, n))
         let wasOnPitchPipe = semitones != 0
         semitones = v
-        player.isMuted = isMuted || v != 0
 
         guard player.currentItem != nil else {
+            semitones = 0
             pitchAudio.stop()
             return
         }
+
         if v == 0 {
             pitchAudio.stop()
+            player.isMuted = isMuted
+            preparingPitch = false
             if autoStartPending {
                 autoStartPending = false
                 player.play()
                 isPlaying = true
             }
-        } else if wasOnPitchPipe {
-            // 已经在第二路上了：直接改音高，不重开音轨，按一下马上生效
+            return
+        }
+
+        player.isMuted = true
+        if wasOnPitchPipe {
+            // 已经在第二路上了：直接改音高，按一下马上生效
             pitchAudio.setPitch(v)
         } else {
-            startPitch(at: progress)
-            if !isPlaying { pitchAudio.pause() }
+            beginPitch(v)
         }
     }
 
-    private func startPitch(at seconds: Double) {
-        guard let url = currentURL else { return }
+    /// 启动变调管线。第一次要先把音轨下到本地（远程 mp4 没法用 AVAssetReader 读）
+    private func beginPitch(_ v: Int) {
+        if let file = pitchFile {
+            startPitchPipe(at: preciseTime, file: file)
+            return
+        }
+        guard !preparingPitch else { return }
+        guard !currentBVID.isEmpty else {
+            semitones = 0
+            player.isMuted = isMuted
+            onPitchError?("还不知道这首歌的地址")
+            return
+        }
+        preparingPitch = true
+        onPitchPreparing?("正在准备变调音轨…")
+        let bvid = currentBVID
+        Task { @MainActor in
+            defer { self.preparingPitch = false }
+            do {
+                let file = try await self.service.audioFile(for: bvid)
+                guard self.currentBVID == bvid, self.semitones != 0 else { return }
+                self.pitchFile = file
+                self.startPitchPipe(at: self.preciseTime, file: file)
+            } catch {
+                self.semitones = 0
+                self.player.isMuted = self.isMuted
+                self.onPitchError?("音轨没取下来（\(error.localizedDescription)）")
+            }
+        }
+    }
+
+    /// 播放器的真实位置（progress 是 0.5 秒刷一次，取它会有半秒误差）
+    private var preciseTime: Double {
+        let t = player.currentTime().seconds
+        return t.isFinite ? max(0, t) : progress
+    }
+
+    private func startPitchPipe(at seconds: Double, file: URL) {
+        // 让画面等声音：先停画面，出声后一起走，免得字幕跑在人声前面
+        onPitchPreparing?("")
+        player.pause()
+        isPlaying = false
+        autoStartPending = true
+        player.isMuted = true
         pitchAudio.volume = isMuted ? 0 : volume
-        pitchAudio.start(at: seconds, semitones: semitones, url: url, referer: currentReferer)
+        pitchAudio.start(at: seconds, semitones: semitones, url: file, referer: "")
     }
 
     func setVolume(_ v: Double) {
@@ -213,10 +327,14 @@ final class PlayerController: ObservableObject {
     }
 
     func stop() {
+        cancelSwap()
         player.pause()
         player.replaceCurrentItem(with: nil)
         pitchAudio.stop()
         autoStartPending = false
+        preparingPitch = false
+        pitchFile = nil
+        currentBVID = ""
         isPlaying = false
         progress = 0
         duration = 0
@@ -227,6 +345,6 @@ final class PlayerController: ObservableObject {
         guard seconds.isFinite else { return }
         let t = CMTime(seconds: seconds, preferredTimescale: 600)
         player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero)
-        if semitones != 0 { pitchAudio.seek(to: seconds, playing: isPlaying) }
+        if semitones != 0, pitchFile != nil { pitchAudio.seek(to: seconds, playing: isPlaying) }
     }
 }

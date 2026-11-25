@@ -66,6 +66,9 @@ final class QueueStore: ObservableObject {
         player.onPitchError = { [weak self] msg in
             Task { @MainActor in self?.handlePitchError(msg) }
         }
+        player.onPitchPreparing = { [weak self] msg in
+            Task { @MainActor in self?.status = msg }
+        }
     }
 
     var current: Song? {
@@ -199,7 +202,6 @@ final class QueueStore: ObservableObject {
         let knownKind = song.kind ?? (Song.looksLikeAccompaniment(song.title) ? 0 : 1)
         let target = knownKind == 0 ? 1 : 0
         let targetName = target == 0 ? "伴奏" : "原唱"
-        let oldProgress = player.progress
         let oldSeconds = song.seconds
         let base = QueueStore.searchBase(song.title)
         status = "正在找这首歌的\(targetName)版…"
@@ -224,13 +226,18 @@ final class QueueStore: ObservableObject {
                 }
                 best.kind = target
                 best.id = song.id
-                guard self.currentIndex >= 0, self.currentIndex < self.queue.count else { return }
-                self.queue[self.currentIndex] = best
+                let sameLength = oldSeconds == 0 || best.seconds == 0 || abs(best.seconds - oldSeconds) <= 15
+                let info = try await self.service.stream(for: best.bvid)
+                guard self.currentIndex >= 0, self.currentIndex < self.queue.count,
+                      self.current?.id == song.id else { return }
 
                 self.semitones = 0
                 self.player.setSemitones(0)
-                let sameLength = oldSeconds == 0 || best.seconds == 0 || abs(best.seconds - oldSeconds) <= 15
-                self.playCurrent(startAt: sameLength ? oldProgress : 0)
+                self.queue[self.currentIndex] = best
+                // 旧歌一直放着，新版地址备好再换，避免黑屏卡顿
+                self.player.swap(to: info.url, referer: info.referer, bvid: best.bvid,
+                                 startAt: sameLength ? self.player.progress : 0)
+                LibraryStore.shared.record(best)
                 self.status = "已换成\(targetName)版：\(best.title)"
             } catch {
                 self.status = error.localizedDescription
@@ -335,7 +342,7 @@ final class QueueStore: ObservableObject {
             do {
                 let info = try await self.service.stream(for: song.bvid)
                 guard self.playToken == token else { return }
-                self.player.load(url: info.url, referer: info.referer)
+                self.player.load(url: info.url, referer: info.referer, bvid: song.bvid)
                 if startAt > 1 {
                     self.player.seek(to: startAt)
                 }

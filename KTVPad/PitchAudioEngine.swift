@@ -57,7 +57,10 @@ final class PitchAudioEngine {
                 "Referer": referer,
                 "User-Agent": BiliService.userAgent
             ]
-            let a = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+            // 本地文件不走请求头；万一以后传的是远程地址，也还能用
+            let isRemote = (url.scheme == "http" || url.scheme == "https")
+            let a = AVURLAsset(url: url,
+                               options: isRemote ? ["AVURLAssetHTTPHeaderFieldsKey": headers] : nil)
             self.asset = a
 
             var track: AVAssetTrack?
