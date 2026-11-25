@@ -27,7 +27,8 @@ struct RootView: View {
     @State private var searchText = ""
     @State private var sourceType = 0
     @State private var showSettings = false
-    @State private var showQueue = true
+    @State private var showQueue = false
+    @State private var toast: String = ""
     @State private var idleCount = 0
 
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -76,8 +77,33 @@ struct RootView: View {
                 PlayerBar(showQueue: $showQueue)
             }
         }
+        .overlay(alignment: .bottom) {
+            if !toast.isEmpty, !store.isFullscreenPlaying {
+                Text(toast)
+                    .font(.system(size: 13, weight: .medium))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(KTV.cardHi.opacity(0.96))
+                    .foregroundColor(.white)
+                    .cornerRadius(9)
+                    .padding(.bottom, 120)
+                    .transition(.opacity)
+            }
+        }
         .simultaneousGesture(TapGesture().onEnded { resetIdle() })
         .onChange(of: searchText) { _ in resetIdle() }
+        .onChange(of: store.status) { newValue in
+            guard !showQueue, !newValue.isEmpty else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { toast = newValue }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+                if toast == newValue {
+                    withAnimation(.easeInOut(duration: 0.2)) { toast = "" }
+                }
+            }
+        }
+        .onChange(of: showQueue) { opening in
+            if opening { toast = "" }
+        }
         .onReceive(ticker) { _ in tick() }
         .sheet(isPresented: $showSettings) {
             SettingsView()
