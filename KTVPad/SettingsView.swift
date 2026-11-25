@@ -154,6 +154,16 @@ struct SettingsView: View {
             Text("打开后，已点列表唱完不会停，会从热门伴奏里续几首接着放。")
                 .font(.system(size: 11))
                 .foregroundColor(KTV.dim)
+
+            row("真分离伴奏", detail: "用本机模型把人声拆掉，伴奏更干净") {
+                Toggle("", isOn: $store.trueSeparation)
+                    .labelsHidden()
+                    .toggleStyle(SwitchToggleStyle(tint: KTV.accentFlat))
+            }
+
+            Text("第一次切伴奏会先下 28MB 的分离模型，之后离线可用；一首歌要算几十秒到一两分钟。关掉就退回左右声道消音（快，但会漏人声）。")
+                .font(.system(size: 11))
+                .foregroundColor(KTV.dim)
         }
         .padding(.top, 16)
     }
@@ -223,11 +233,11 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            infoLine("版本", "1.7（build 9）")
+            infoLine("版本", "1.8（build 10）")
             infoLine("歌源", "B 站公开搜索结果，不登录、不下载")
             infoLine("音源", "360P 视频，边下边播")
             infoLine("升降调", "±6 个半音；第一次变调会先下一条几兆的音轨，之后在同一首里来回调是秒切")
-            infoLine("原唱/伴唱", "原唱版直接在本机消人声（左右声道相减），按下即生效、不联网；伴奏版要找原唱才联网换源")
+            infoLine("原唱/伴唱", "切伴奏时用本机模型把人声拆出来（第一次下 28MB 模型），伴奏是单独一条音轨；关掉则退回左右声道消音")
             Text("这个 App 只用来自己练歌，歌都来自 B 站公开视频，没有内置曲库。")
                 .font(.system(size: 11))
                 .foregroundColor(KTV.dim)

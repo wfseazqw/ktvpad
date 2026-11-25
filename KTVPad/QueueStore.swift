@@ -31,6 +31,10 @@ final class QueueStore: ObservableObject {
     }
     /// 当前这首歌升/降了几个半音（0 = 原调）；换歌会自动回 0
     @Published var semitones: Int = 0
+    /// 切伴奏时用本机模型真分离（关掉就退回左右声道消音）
+    @Published var trueSeparation: Bool = true {
+        didSet { UserDefaults.standard.set(trueSeparation, forKey: "ktv.trueSeparation") }
+    }
 
     let player = PlayerController()
     private let service = BiliService.shared
@@ -55,6 +59,9 @@ final class QueueStore: ObservableObject {
         }
         if d.object(forKey: "defaultSourceType") != nil {
             defaultSourceType = d.integer(forKey: "defaultSourceType")
+        }
+        if let saved = d.object(forKey: "ktv.trueSeparation") {
+            trueSeparation = d.bool(forKey: "ktv.trueSeparation")
         }
         if let saved = d.dictionary(forKey: "ktv.paired") {
             var m: [String: String] = [:]
@@ -209,6 +216,8 @@ final class QueueStore: ObservableObject {
     }
 
     private var switchingVocal = false
+    /// 正在算本机分离的那首歌（bvid），避免重复开任务
+    private var separatingBvid: String?
     /// 播放时顺手把“另一版”预取好，切原伴唱就能秒换
     private var altCache: [String: (song: Song, info: BiliService.StreamInfo, at: Date)] = [:]
     private var prefetching: Set<String> = []
@@ -227,10 +236,29 @@ final class QueueStore: ObservableObject {
             status = "先点一首歌"
             return
         }
+        // 正在放真分离的伴奏：点一下还回原唱
+        if player.sepMode {
+            player.stopSeparation()
+            status = "已还原人声（原唱）"
+            return
+        }
         let knownKind = song.kind ?? (Song.looksLikeAccompaniment(song.title) ? 0 : 1)
 
-        // 原唱版（或者没标清楚的）：直接在本机消人声，秒切，不联网
-        if player.vocalCut || knownKind != 0 {
+        // 左右声道消音开着：先关掉
+        if player.vocalCut {
+            _ = player.toggleVocalCut()
+            status = "已还原人声（原唱）"
+            return
+        }
+
+        // 原唱版：本机模型真分离（第一次要下模型 + 算一遍）
+        if knownKind != 0, trueSeparation {
+            startTrueSeparation(for: song)
+            return
+        }
+
+        // 原唱版但关掉了真分离：退回左右声道消音，秒切，不联网
+        if knownKind != 0 {
             let cut = player.toggleVocalCut()
             status = cut ? "已消除人声（伴奏模式）" : "已还原人声（原唱）"
             return
@@ -266,6 +294,40 @@ final class QueueStore: ObservableObject {
                 self.applyAlternate(found.song, found.info, from: song, target: target, targetName: targetName)
             } catch {
                 self.status = error.localizedDescription
+            }
+        }
+    }
+
+    /// 本机模型分离：有缓存就秒切；没有就下音轨 + 跑模型，算完从当前位置接上
+    private func startTrueSeparation(for song: Song) {
+        if let file = VocalSeparator.shared.cachedInstrumental(for: song.bvid) {
+            player.startSeparation(file: file, at: player.progress)
+            status = "已切到伴奏（本机分离）"
+            return
+        }
+        guard separatingBvid == nil else {
+            status = "这首歌的伴奏还在算，先等等（算完自动接上）"
+            return
+        }
+        separatingBvid = song.bvid
+        status = "正在准备伴奏…"
+        Task { @MainActor in
+            defer { self.separatingBvid = nil }
+            do {
+                let file = try await VocalSeparator.shared.instrumental(for: song.bvid) { msg in
+                    Task { @MainActor in
+                        if self.current?.bvid == song.bvid, self.separatingBvid == song.bvid {
+                            self.status = msg
+                        }
+                    }
+                }
+                guard self.current?.bvid == song.bvid else { return }
+                self.player.startSeparation(file: file, at: self.player.progress)
+                self.status = "已切到伴奏（本机分离）"
+            } catch {
+                guard self.current?.bvid == song.bvid else { return }
+                self.status = "分离没成（\(error.localizedDescription)），先用左右声道消音顶上"
+                _ = self.player.toggleVocalCut()
             }
         }
     }

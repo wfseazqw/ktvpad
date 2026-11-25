@@ -17,6 +17,8 @@ final class PlayerController: ObservableObject {
     @Published var semitones: Int = 0
     /// 人声消除（消伴奏）：在本机把中置人声抵消，不换源、不联网
     @Published var vocalCut = false
+    /// 正在放“本机分离出来的伴奏”（画面还在放，只是插了静音）
+    @Published var sepMode = false
 
     /// 一首放完
     var onFinish: (() -> Void)?
@@ -169,12 +171,39 @@ final class PlayerController: ObservableObject {
         tapSettingUp = false
     }
 
+    // MARK: - 本机分离出来的伴奏
+
+    /// 切到“真分离”的伴奏：画面照常放（静音），声音改走分离出来的 wav，升降调和音量都还生效
+    func startSeparation(file: URL, at seconds: Double) {
+        guard player.currentItem != nil else { return }
+        sepMode = true
+        player.isMuted = true
+        pitchAudio.vocalCut = false
+        pitchAudio.volume = isMuted ? 0 : volume
+        player.pause()
+        isPlaying = false
+        autoStartPending = true
+        pitchAudio.start(at: max(0, seconds), semitones: semitones, url: file, referer: "")
+    }
+
+    /// 还回原唱：停掉伴奏那一路，原唱声音直接接上（画面一直在走，位置是齐的）
+    func stopSeparation() {
+        guard sepMode else { return }
+        sepMode = false
+        pitchAudio.stop()
+        player.isMuted = isMuted || semitones != 0
+        autoStartPending = false
+        player.play()
+        isPlaying = true
+    }
+
     // MARK: - 载入
 
     /// 载入直链。B 站 CDN 要 Referer，所以塞进 AVURLAsset 的请求头
     func load(url: URL, referer: String, bvid: String) {
         cancelSwap()
         resetVocalCut()
+        sepMode = false
         failure = nil
         failureReported = false
         progress = 0
@@ -212,6 +241,7 @@ final class PlayerController: ObservableObject {
         cancelSwap()
         pendingCut = vocalCut
         resetVocalCut()
+        sepMode = false
         let token = UUID()
         swapToken = token
         failure = nil
@@ -287,6 +317,12 @@ final class PlayerController: ObservableObject {
         guard player.currentItem != nil else {
             semitones = 0
             pitchAudio.stop()
+            return
+        }
+
+        // 正在放分离出来的伴奏：这一路本来就在出声，改音高直接生效，不用停
+        if sepMode {
+            pitchAudio.setPitch(v)
             return
         }
 
@@ -376,7 +412,7 @@ final class PlayerController: ObservableObject {
         } else if player.currentItem != nil {
             player.play()
             isPlaying = true
-            if semitones != 0 { pitchAudio.resume() }
+            if semitones != 0 || sepMode { pitchAudio.resume() }
         }
     }
 
@@ -390,20 +426,21 @@ final class PlayerController: ObservableObject {
     func restart() {
         guard player.currentItem != nil else { return }
         player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
-        if semitones != 0 { pitchAudio.seek(to: 0, playing: true) }
+        if semitones != 0 || sepMode { pitchAudio.seek(to: 0, playing: true) }
         player.play()
         isPlaying = true
     }
 
     func toggleMute() {
         isMuted.toggle()
-        player.isMuted = isMuted || semitones != 0
+        player.isMuted = isMuted || semitones != 0 || sepMode
         pitchAudio.volume = isMuted ? 0 : volume
     }
 
     func stop() {
         cancelSwap()
         resetVocalCut()
+        sepMode = false
         player.pause()
         player.replaceCurrentItem(with: nil)
         pitchAudio.stop()
@@ -421,6 +458,8 @@ final class PlayerController: ObservableObject {
         guard seconds.isFinite else { return }
         let t = CMTime(seconds: seconds, preferredTimescale: 600)
         player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero)
-        if semitones != 0, pitchFile != nil { pitchAudio.seek(to: seconds, playing: isPlaying) }
+        if (semitones != 0 || sepMode), pitchFile != nil || sepMode {
+            pitchAudio.seek(to: seconds, playing: isPlaying)
+        }
     }
 }
