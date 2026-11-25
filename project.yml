@@ -29,7 +29,7 @@ targets:
         CFBundleDisplayName: 点歌台
         CFBundleName: KTVPad
         CFBundleShortVersionString: "1.1"
-        CFBundleVersion: "2"
+        CFBundleVersion: "3"
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: true
         UILaunchScreen: {}
