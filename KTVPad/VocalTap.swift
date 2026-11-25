@@ -12,46 +12,68 @@ final class VocalTapContext {
     var channels = 2
 }
 
+// MARK: - C 回调（必须是文件级函数，闭包会“captures context”编译不过）
+
+private func vocalTapInit(_ tap: MTAudioProcessingTap,
+                          _ clientInfo: UnsafeMutableRawPointer?,
+                          _ storage: UnsafeMutablePointer<UnsafeMutableRawPointer?>) {
+    storage.pointee = clientInfo
+}
+
+private func vocalTapFinalize(_ tap: MTAudioProcessingTap) {
+    Unmanaged<VocalTapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release()
+}
+
+private func vocalTapPrepare(_ tap: MTAudioProcessingTap,
+                             _ maxFrames: CMItemCount,
+                             _ format: UnsafePointer<AudioStreamBasicDescription>) {
+    let ctx = Unmanaged<VocalTapContext>
+        .fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+    let asbd = format.pointee
+    ctx.isFloat = (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+    ctx.isSigned = (asbd.mFormatFlags & kAudioFormatFlagIsSignedInteger) != 0
+    ctx.nonInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+    ctx.channels = Int(asbd.mChannelsPerFrame)
+    if asbd.mSampleRate > 0 {
+        ctx.alpha = 1 - expf(-2 * Float.pi * VocalTap.cutoffHz / Float(asbd.mSampleRate))
+    }
+    ctx.lowpass = 0
+}
+
+private func vocalTapUnprepare(_ tap: MTAudioProcessingTap) {}
+
+private func vocalTapProcess(_ tap: MTAudioProcessingTap,
+                             _ numberFrames: CMItemCount,
+                             _ flags: MTAudioProcessingTapFlags,
+                             _ bufferListInOut: UnsafeMutablePointer<AudioBufferList>,
+                             _ numberFramesOut: UnsafeMutablePointer<CMItemCount>,
+                             _ flagsOut: UnsafeMutablePointer<MTAudioProcessingTapFlags>) {
+    let status = MTAudioProcessingTapGetSourceAudio(tap, numberFrames,
+                                                   bufferListInOut, flagsOut,
+                                                   nil, numberFramesOut)
+    guard status == noErr else { return }
+    let ctx = Unmanaged<VocalTapContext>
+        .fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+    guard ctx.enabled else { return }
+    let frames = Int(numberFramesOut.pointee)
+    guard frames > 0 else { return }
+    VocalTap.apply(bufferListInOut, frames: frames, state: ctx)
+}
+
 /// 人声消除：左右声道相减，正中间（人声）互相抵消；再把低频补回去，免得声音发薄
 enum VocalTap {
     static let cutoffHz: Float = 150
 
     static func make(context: VocalTapContext) -> MTAudioProcessingTap? {
+        let raw = UnsafeMutableRawPointer(Unmanaged.passRetained(context).toOpaque())
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0,
-            clientInfo: UnsafeMutableRawPointer(Unmanaged.passRetained(context).toOpaque()),
-            init: { _, clientInfo, storage in
-                storage.pointee = clientInfo
-            },
-            finalize: { tap in
-                Unmanaged<VocalTapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release()
-            },
-            prepare: { tap, _, format in
-                let p = MTAudioProcessingTapGetStorage(tap)
-                let ctx = Unmanaged<VocalTapContext>.fromOpaque(p).takeUnretainedValue()
-                let asbd = format.pointee
-                ctx.isFloat = (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
-                ctx.isSigned = (asbd.mFormatFlags & kAudioFormatFlagIsSignedInteger) != 0
-                ctx.nonInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
-                ctx.channels = Int(asbd.mChannelsPerFrame)
-                if asbd.mSampleRate > 0 {
-                    ctx.alpha = 1 - expf(-2 * Float.pi * cutoffHz / Float(asbd.mSampleRate))
-                }
-                ctx.lowpass = 0
-            },
-            unprepare: { _ in },
-            process: { tap, numberFrames, _, bufferListInOut, numberFramesOut, flagsOut in
-                let status = MTAudioProcessingTapGetSourceAudio(tap, numberFrames,
-                                                               bufferListInOut, flagsOut,
-                                                               nil, numberFramesOut)
-                guard status == noErr else { return }
-                let p = MTAudioProcessingTapGetStorage(tap)
-                let ctx = Unmanaged<VocalTapContext>.fromOpaque(p).takeUnretainedValue()
-                guard ctx.enabled else { return }
-                let frames = Int(numberFramesOut.pointee)
-                guard frames > 0 else { return }
-                apply(bufferListInOut, frames: frames, state: ctx)
-            }
+            clientInfo: raw,
+            init: vocalTapInit,
+            finalize: vocalTapFinalize,
+            prepare: vocalTapPrepare,
+            unprepare: vocalTapUnprepare,
+            process: vocalTapProcess
         )
 
         var tap: Unmanaged<MTAudioProcessingTap>?
@@ -63,14 +85,14 @@ enum VocalTap {
 
     /// 逐帧算：中置分量（人声）被抵消，低频用单声道低通补回来
     @inline(__always)
-    private static func mix(_ l: Float, _ r: Float, state: VocalTapContext) -> Float {
+    static func mix(_ l: Float, _ r: Float, state: VocalTapContext) -> Float {
         let mid = (l + r) * 0.5
         state.lowpass += state.alpha * (mid - state.lowpass)
         return (l - r) * 0.5 + state.lowpass
     }
 
-    private static func apply(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int,
-                              state: VocalTapContext) {
+    static func apply(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int,
+                      state: VocalTapContext) {
         let bufs = UnsafeMutableAudioBufferListPointer(list)
         guard bufs.count >= 1 else { return }
 
@@ -118,4 +140,3 @@ enum VocalTap {
         }
     }
 }
-
