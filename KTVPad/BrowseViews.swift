@@ -391,7 +391,7 @@ struct RankBlock: View {
                     .foregroundColor(KTV.dim)
                     .frame(maxWidth: .infinity, minHeight: 122)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], spacing: 0) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 0) {
                     ForEach(Array(feed.songs.prefix(9).enumerated()), id: \.element.id) { idx, song in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
@@ -620,7 +620,7 @@ struct PlaylistView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.white)
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 14)], spacing: 18) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 6), spacing: 16) {
                     ForEach(PlaylistData.items) { item in
                         Button { onRun(item.keyword) } label: {
                             VStack(alignment: .leading, spacing: 8) {
@@ -629,29 +629,29 @@ struct PlaylistView: View {
                                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(item.title)
-                                            .font(.system(size: 19, weight: .heavy))
+                                            .font(.system(size: 15, weight: .heavy))
                                             .foregroundColor(.white)
                                             .lineLimit(2)
                                             .multilineTextAlignment(.leading)
                                         Text("PLAYLIST")
-                                            .font(.system(size: 8, weight: .medium))
+                                            .font(.system(size: 7, weight: .medium))
                                             .foregroundColor(.white.opacity(0.6))
                                     }
-                                    .padding(12)
+                                    .padding(10)
                                 }
-                                .frame(height: 128)
+                                .frame(height: 118)
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
 
                                 Text(item.title)
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(.system(size: 12, weight: .medium))
                                     .foregroundColor(.white)
                                     .lineLimit(1)
 
-                                HStack(spacing: 6) {
-                                    ForEach(item.tags, id: \.self) { t in
+                                HStack(spacing: 5) {
+                                    ForEach(item.tags.prefix(2), id: \.self) { t in
                                         Text(t)
-                                            .font(.system(size: 10))
-                                            .padding(.horizontal, 6)
+                                            .font(.system(size: 9))
+                                            .padding(.horizontal, 5)
                                             .padding(.vertical, 2)
                                             .background(KTV.cardHi)
                                             .foregroundColor(.white.opacity(0.6))
@@ -739,7 +739,7 @@ struct MineView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 110)
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12)], spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
                         ForEach(songs) { song in
                             SongTextCard(song: song,
                                          isFavorite: lib.isFavorite(song),
