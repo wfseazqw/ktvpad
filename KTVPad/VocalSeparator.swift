@@ -96,7 +96,7 @@ final class VocalSeparator {
         let audio = try await BiliService.shared.audioFile(for: bvid)
 
         progress("正在解码音轨…")
-        let source = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<(left: [Float], right: [Float]), Error>) in
+        var source = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<(left: [Float], right: [Float]), Error>) in
             work.async {
                 do {
                     let samples = try Self.decodeToStereo(audio)
@@ -112,7 +112,7 @@ final class VocalSeparator {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             work.async {
                 do {
-                    try self.separateChunked(left: source.left, right: source.right,
+                    try self.separateChunked(left: &source.left, right: &source.right,
                                              output: out, progress: progress)
                     cont.resume(returning: ())
                 } catch {
@@ -120,6 +120,12 @@ final class VocalSeparator {
                 }
             }
         }
+        if (try? AVAudioFile(forReading: out)) == nil {
+            KTVLog.add("wav: AVAudioFile 打不开 \(out.lastPathComponent)")
+            try? FileManager.default.removeItem(at: out)
+            throw SepError.decodeFailed
+        }
+        KTVLog.add("wav: AVAudioFile 打开正常")
         trimCache()
         return out
     }
@@ -199,7 +205,7 @@ final class VocalSeparator {
 
     // MARK: - 分段分离
 
-    private func separateChunked(left: [Float], right: [Float], output: URL,
+    private func separateChunked(left: inout [Float], right: inout [Float], output: URL,
                                  progress: @escaping (String) -> Void) throws {
         let engine = try makeEngine()
         let total = min(left.count, right.count)
@@ -284,23 +290,35 @@ final class VocalSeparator {
         }
 
         if cancelFlag { throw SepError.cancelled }
+        KTVLog.add("sep: 分离算完 \(total) 帧 / \(chunkCount) 段，准备写 wav")
+        // 原始样本已经用完了，先放掉再写文件，写的时候少占一份 80MB
+        left = []
+        right = []
         writeWav(left: outL, right: outR, frames: total, to: output)
+        KTVLog.add("sep: wav 写完 \(total) 帧")
     }
 
     private func writeWav(left: [Float], right: [Float], frames: Int, to url: URL) {
         let fm = FileManager.default
         if fm.fileExists(atPath: url.path) { try? fm.removeItem(at: url) }
-        var data = Data()
+        fm.createFile(atPath: url.path, contents: nil)
+        guard let fh = FileHandle(forWritingAtPath: url.path) else {
+            KTVLog.add("wav: 文件建不出来")
+            return
+        }
+        defer { try? fh.close() }
+
         let dataBytes = frames * 2 * 2
+        var header = Data()
         func append32(_ v: UInt32) {
-            data.append(contentsOf: [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 24) & 0xFF)])
+            header.append(contentsOf: [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 24) & 0xFF)])
         }
         func append16(_ v: UInt16) {
-            data.append(contentsOf: [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF)])
+            header.append(contentsOf: [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF)])
         }
-        data.append(contentsOf: Array("RIFF".utf8))
+        header.append(contentsOf: Array("RIFF".utf8))
         append32(UInt32(36 + dataBytes))
-        data.append(contentsOf: Array("WAVEfmt ".utf8))
+        header.append(contentsOf: Array("WAVEfmt ".utf8))
         append32(16)
         append16(1)
         append16(2)
@@ -308,24 +326,29 @@ final class VocalSeparator {
         append32(UInt32(44100 * 2 * 2))
         append16(4)
         append16(16)
-        data.append(contentsOf: Array("data".utf8))
+        header.append(contentsOf: Array("data".utf8))
         append32(UInt32(dataBytes))
+        fh.write(header)
 
-        var interleaved = [Int16](repeating: 0, count: frames * 2)
-        for i in 0..<frames {
-            let l = max(-1, min(1, left[i]))
-            let r = max(-1, min(1, right[i]))
-            interleaved[i * 2] = Int16(l * 32767)
-            interleaved[i * 2 + 1] = Int16(r * 32767)
-        }
-        interleaved.withUnsafeBufferPointer { buf in
-            if let base = buf.baseAddress {
-                data.append(contentsOf: UnsafeBufferPointer(
-                    start: UnsafeRawPointer(base).assumingMemoryBound(to: UInt8.self),
-                    count: dataBytes))
+        // 边转 16bit 边写盘，一次只占 8192 帧（32KB）；
+        // 之前是把整首转成 [Int16] 再拼一个 42MB 的 Data，写文件那一下要多占一百多兆
+        var block = [Int16](repeating: 0, count: 8192 * 2)
+        var i = 0
+        while i < frames {
+            let n = min(8192, frames - i)
+            for k in 0..<n {
+                let l = max(-1, min(1, left[i + k]))
+                let r = max(-1, min(1, right[i + k]))
+                block[k * 2] = Int16(l * 32767)
+                block[k * 2 + 1] = Int16(r * 32767)
             }
+            block.withUnsafeBufferPointer { buf in
+                if let base = buf.baseAddress {
+                    fh.write(Data(bytes: UnsafeRawPointer(base), count: n * 4))
+                }
+            }
+            i += n
         }
-        try? data.write(to: url, options: .atomic)
     }
 
     /// 只留最近 6 首的伴奏，别把手机塞满

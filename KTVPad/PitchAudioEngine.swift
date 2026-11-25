@@ -57,6 +57,7 @@ final class PitchAudioEngine {
         readyNotified = false
         timePitch.pitch = Float(max(-12, min(12, semitones))) * 100
         engine.mainMixerNode.outputVolume = Float(max(0, min(1, volume)))
+        KTVLog.add("pitch: start \(url.lastPathComponent) @\(Int(max(0, seconds)))s semi=\(semitones)")
 
         work.async { [weak self] in
             guard let self = self, gen == self.generation else { return }
@@ -79,13 +80,17 @@ final class PitchAudioEngine {
             _ = sem.wait(timeout: .now() + 20)
             guard gen == self.generation else { return }
             guard let t = track else {
+                KTVLog.add("pitch: 没有音轨")
                 self.report("这首歌没有音轨，只能看画面")
                 return
             }
+            KTVLog.add("pitch: 音轨取到")
             guard self.startReader(track: t, at: seconds, gen: gen) else {
+                KTVLog.add("pitch: reader 起不来")
                 self.report("调音音轨读不出来")
                 return
             }
+            KTVLog.add("pitch: reader 起来了")
             self.fill(gen: gen)
         }
     }
@@ -205,6 +210,7 @@ final class PitchAudioEngine {
                 if !engine.isRunning { try? engine.start() }
                 node.play()
                 if !readyNotified {
+                    KTVLog.add("pitch: 第一声出来了")
                     readyNotified = true
                     DispatchQueue.main.async { [weak self] in self?.onReady?() }
                 }
@@ -268,6 +274,7 @@ final class PitchAudioEngine {
     }
 
     private func report(_ msg: String) {
+        KTVLog.add("pitch: 报错 " + msg)
         DispatchQueue.main.async { [weak self] in
             self?.onError?(msg)
         }

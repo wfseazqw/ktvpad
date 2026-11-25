@@ -176,6 +176,7 @@ final class PlayerController: ObservableObject {
     /// 切到“真分离”的伴奏：画面照常放（静音），声音改走分离出来的 wav，升降调和音量都还生效
     func startSeparation(file: URL, at seconds: Double) {
         guard player.currentItem != nil else { return }
+        KTVLog.add("player: 开始播分离伴奏 \(file.lastPathComponent) @\(Int(max(0, seconds)))s")
         sepMode = true
         player.isMuted = true
         pitchAudio.vocalCut = false
@@ -189,6 +190,7 @@ final class PlayerController: ObservableObject {
     /// 还回原唱：停掉伴奏那一路，原唱声音直接接上（画面一直在走，位置是齐的）
     func stopSeparation() {
         guard sepMode else { return }
+        KTVLog.add("player: 停分离伴奏")
         sepMode = false
         pitchAudio.stop()
         player.isMuted = isMuted || semitones != 0
