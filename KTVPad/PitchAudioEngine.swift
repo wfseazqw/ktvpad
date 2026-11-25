@@ -33,6 +33,11 @@ final class PitchAudioEngine {
     private let cutAlpha: Float = 1 - expf(-2 * Float.pi * 150 / 44100)
 
     private var readyNotified = false
+    /// 本地伴奏（真分离出来的 wav）：走 AVAudioFile + scheduleSegment，
+    /// 比一边 AVAssetReader 抽帧一边塞 buffer 稳，少一堆线程和内存来回倒
+    private var localURL: URL?
+    private var localFile: AVAudioFile?
+    private var engineFailed = false
 
     var volume: Double = 0.7 {
         didSet { engine.mainMixerNode.outputVolume = Float(max(0, min(1, volume))) }
@@ -95,7 +100,77 @@ final class PitchAudioEngine {
         }
     }
 
+    /// 播本地 wav 伴奏。整首直接交给 playerNode 按文件流送，不走 AVAssetReader
+    func startLocalFile(at seconds: Double, semitones: Int, file: URL) {
+        let gen = nextGeneration()
+        playing = true
+        readyNotified = false
+        engineFailed = false
+        timePitch.pitch = Float(max(-12, min(12, semitones))) * 100
+        engine.mainMixerNode.outputVolume = Float(max(0, min(1, volume)))
+        localURL = file
+        localFile = nil
+        asset = nil
+        KTVLog.add("pitch: startLocal \(file.lastPathComponent) @\(Int(max(0, seconds)))s")
+        work.async { [weak self] in
+            guard let self = self, gen == self.generation else { return }
+            do {
+                let af = try AVAudioFile(forReading: file,
+                                         commonFormat: .pcmFormatFloat32,
+                                         interleaved: false)
+                guard abs(af.processingFormat.sampleRate - 44100) < 1 else {
+                    KTVLog.add("pitch: 伴奏采样率不对 \(af.processingFormat.sampleRate)")
+                    self.report("伴奏文件采样率不对")
+                    return
+                }
+                self.localFile = af
+                KTVLog.add("pitch: 伴奏打开，\(af.length) 帧")
+                self.playLocal(from: seconds, gen: gen)
+            } catch {
+                KTVLog.add("pitch: 伴奏打不开 \(error.localizedDescription)")
+                self.report("伴奏文件读不出来")
+            }
+        }
+    }
+
+    private func playLocal(from seconds: Double, gen: Int) {
+        guard gen == generation, let f = localFile else { return }
+        let sr = f.processingFormat.sampleRate
+        var startFrame = AVAudioFramePosition(max(0, seconds) * sr)
+        if startFrame >= f.length - 1 { startFrame = 0 }
+        let remain = AVAudioFrameCount(max(0, f.length - startFrame))
+        node.stop()
+        do {
+            if !engine.isRunning { try engine.start() }
+        } catch {
+            KTVLog.add("pitch: 引擎起不来 \(error.localizedDescription)")
+            report("伴奏放不出来（音频引擎没起来）")
+            return
+        }
+        node.scheduleSegment(f, startingFrame: startFrame, frameCount: remain, at: nil, completionHandler: nil)
+        if playing {
+            node.play()
+            if !readyNotified {
+                readyNotified = true
+                KTVLog.add("pitch: 第一声出来了")
+                DispatchQueue.main.async { [weak self] in self?.onReady?() }
+            }
+        } else {
+            node.pause()
+        }
+        KTVLog.add("pitch: 本地伴奏开播 from \(startFrame) 余 \(remain) 帧")
+    }
+
     func seek(to seconds: Double, playing shouldPlay: Bool) {
+        if localURL != nil, localFile != nil {
+            let gen = nextGeneration()
+            self.playing = shouldPlay
+            work.async { [weak self] in
+                guard let self = self, gen == self.generation else { return }
+                self.playLocal(from: seconds, gen: gen)
+            }
+            return
+        }
         guard let a = asset else { return }
         let gen = nextGeneration()
         playing = shouldPlay
@@ -127,6 +202,17 @@ final class PitchAudioEngine {
     }
 
     func resume() {
+        if localURL != nil, localFile != nil {
+            playing = true
+            do {
+                if !engine.isRunning { try engine.start() }
+            } catch {
+                KTVLog.add("pitch: resume 引擎起不来")
+                return
+            }
+            if !node.isPlaying { node.play() }
+            return
+        }
         guard reader != nil else { return }
         playing = true
         if !node.isPlaying {
@@ -144,6 +230,8 @@ final class PitchAudioEngine {
         playing = false
         primed = 0
         inFlight = 0
+        localURL = nil
+        localFile = nil
         if engine.isRunning { engine.stop() }
     }
 
@@ -207,7 +295,26 @@ final class PitchAudioEngine {
             }
             primed += 1
             if !node.isPlaying && primed >= 6 {
-                if !engine.isRunning { try? engine.start() }
+                if !engine.isRunning {
+                    do {
+                        try engine.start()
+                    } catch {
+                        if !engineFailed {
+                            engineFailed = true
+                            KTVLog.add("pitch: 引擎起不来 \(error.localizedDescription)")
+                            report("伴奏放不出来（音频引擎没起来）")
+                        }
+                        return
+                    }
+                }
+                guard engine.isRunning else {
+                    if !engineFailed {
+                        engineFailed = true
+                        KTVLog.add("pitch: 引擎没在跑，先不硬 play")
+                        report("伴奏放不出来（音频引擎没起来）")
+                    }
+                    return
+                }
                 node.play()
                 if !readyNotified {
                     KTVLog.add("pitch: 第一声出来了")

@@ -76,7 +76,14 @@ final class VocalSeparator {
     func cachedInstrumental(for bvid: String) -> URL? {
         guard !bvid.isEmpty else { return nil }
         let url = cacheDirectory.appendingPathComponent("\(bvid)-inst.wav")
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        // 文件在不算数：得能打开、长度像首歌。上次崩溃留下的半截文件直接扔掉重算
+        if let af = try? AVAudioFile(forReading: url), af.length > 44100 * 10 {
+            return url
+        }
+        KTVLog.add("cache: \(bvid) 的伴奏文件用不了，删掉重算")
+        try? FileManager.default.removeItem(at: url)
+        return nil
     }
 
     /// 叫停正在算的那首（换歌的时候调用）

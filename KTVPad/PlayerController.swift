@@ -184,7 +184,7 @@ final class PlayerController: ObservableObject {
         player.pause()
         isPlaying = false
         autoStartPending = true
-        pitchAudio.start(at: max(0, seconds), semitones: semitones, url: file, referer: "")
+        pitchAudio.startLocalFile(at: max(0, seconds), semitones: semitones, file: file)
     }
 
     /// 还回原唱：停掉伴奏那一路，原唱声音直接接上（画面一直在走，位置是齐的）
