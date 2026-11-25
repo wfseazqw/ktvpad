@@ -644,33 +644,62 @@ private struct PlayerBar: View {
 
     private func songBlock(_ song: Song) -> some View {
         HStack(spacing: 8) {
-            CoverImage(urlString: song.cover)
-                .frame(width: compact ? 50 : 88, height: compact ? 34 : 50)
-                .clipped()
-                .cornerRadius(6)
+            ZStack(alignment: .bottomTrailing) {
+                CoverImage(urlString: song.cover)
+                    .frame(width: compact ? 46 : 84, height: compact ? 32 : 48)
+                    .clipped()
+                    .cornerRadius(6)
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: compact ? 7 : 8, weight: .bold))
+                    .foregroundColor(.white.opacity(0.9))
+                    .padding(3)
+                    .background(Color.black.opacity(0.55))
+                    .cornerRadius(3)
+                    .padding(3)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
                     .font(.system(size: compact ? 12 : 13, weight: .semibold))
                     .foregroundColor(.white)
                     .lineLimit(1)
-                Text(song.author)
+                Text(subtitleText(song))
                     .font(.system(size: 10))
                     .foregroundColor(KTV.dim)
                     .lineLimit(1)
             }
-            .frame(width: compact ? 96 : 150, alignment: .leading)
+            .frame(width: compact ? 86 : 132, alignment: .leading)
+        }
+        // 点正在放的这首歌 = 进全屏，和右下角“全屏”键一个效果
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                showQueue = false
+                store.isFullscreenPlaying = true
+            }
         }
     }
 
+    private func subtitleText(_ song: Song) -> String {
+        guard store.semitones != 0 else { return song.author }
+        let sign = store.semitones > 0 ? "+\(store.semitones)" : "\(store.semitones)"
+        return "\(song.author)  调 \(sign)"
+    }
+
+    private func vocalTitle(_ song: Song) -> String {
+        let kind = song.kind ?? (Song.looksLikeAccompaniment(song.title) ? 0 : 1)
+        return kind == 0 ? "切原唱" : "切伴奏"
+    }
+
     private func controls(_ song: Song) -> some View {
-        HStack(spacing: compact ? 5 : 8) {
+        HStack(spacing: compact ? 5 : 6) {
             barButton(player.isPlaying ? "暂停" : "继续",
                       icon: player.isPlaying ? "pause.fill" : "play.fill") {
                 store.togglePlay()
             }
             barButton("重唱", icon: "arrow.counterclockwise") { store.restart() }
             barButton("切歌", icon: "forward.end.fill") { store.playNext() }
+            barButton(vocalTitle(song), icon: "music.note.list") { store.switchVocal() }
             barButton(player.isMuted ? "取消静音" : "静音",
                       icon: player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
                 store.toggleMute()
@@ -681,6 +710,8 @@ private struct PlayerBar: View {
             barButton("音＋", icon: "speaker.wave.3.fill", width: compact ? 38 : 40) {
                 player.volumeUp()
             }
+            barButton("降调", icon: "minus") { store.transpose(-1) }
+            barButton("升调", icon: "plus") { store.transpose(1) }
             barButton(lib.isFavorite(song) ? "已收藏" : "收藏",
                       icon: lib.isFavorite(song) ? "heart.fill" : "heart") {
                 lib.toggleFavorite(song)
@@ -707,7 +738,7 @@ private struct PlayerBar: View {
                     .lineLimit(1)
             }
             .foregroundColor(.white.opacity(0.85))
-            .frame(width: width ?? (compact ? 42 : 50), height: compact ? 46 : 50)
+            .frame(width: width ?? (compact ? 40 : 44), height: compact ? 46 : 50)
             .background(KTV.card.opacity(0.55))
             .cornerRadius(8)
         }

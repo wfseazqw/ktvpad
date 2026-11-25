@@ -8,14 +8,17 @@ struct Song: Identifiable, Codable, Hashable {
     var author: String
     var duration: String
     var cover: String
+    /// 这首是伴奏(0)还是原唱(1)；nil = 不清楚（比如“不限”搜出来的）
+    var kind: Int? = nil
 
-    init(id: UUID = UUID(), bvid: String, title: String, author: String, duration: String, cover: String) {
+    init(id: UUID = UUID(), bvid: String, title: String, author: String, duration: String, cover: String, kind: Int? = nil) {
         self.id = id
         self.bvid = bvid
         self.title = title
         self.author = author
         self.duration = duration
         self.cover = cover
+        self.kind = kind
     }
 
     /// 从 B 站搜索接口的一条结果转换；不是正常视频（没有 bvid）就丢弃
@@ -38,6 +41,13 @@ struct Song: Identifiable, Codable, Hashable {
             text = text.replacingOccurrences(of: k, with: v)
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 标题里带这些词，基本可以当成伴奏
+    static func looksLikeAccompaniment(_ title: String) -> Bool {
+        let t = title.lowercased()
+        let words = ["伴奏", "纯音乐", "消音", "karaoke", "instrumental", "伴唱"]
+        return words.contains { t.contains($0) }
     }
 
     /// "4:30" / "1:04:30" 转秒；解析不出来返回 0

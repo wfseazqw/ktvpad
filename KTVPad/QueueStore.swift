@@ -29,6 +29,8 @@ final class QueueStore: ObservableObject {
     @Published var defaultSourceType: Int = 0 {
         didSet { UserDefaults.standard.set(defaultSourceType, forKey: "defaultSourceType") }
     }
+    /// 当前这首歌升/降了几个半音（0 = 原调）；换歌会自动回 0
+    @Published var semitones: Int = 0
 
     let player = PlayerController()
     private let service = BiliService.shared
@@ -60,6 +62,9 @@ final class QueueStore: ObservableObject {
         }
         player.onFailure = { [weak self] in
             Task { @MainActor in self?.playNext(auto: true) }
+        }
+        player.onPitchError = { [weak self] msg in
+            Task { @MainActor in self?.handlePitchError(msg) }
         }
     }
 
@@ -150,6 +155,102 @@ final class QueueStore: ObservableObject {
         player.toggleMute()
     }
 
+    // MARK: - 升降调 / 原伴唱
+
+    /// 升/降调：每次 1 个半音，范围 -6…+6，回到 0 就是原调
+    func transpose(_ delta: Int) {
+        guard current != nil else {
+            status = "先点一首歌再调"
+            return
+        }
+        let v = max(-6, min(6, semitones + delta))
+        guard v != semitones else {
+            status = semitones >= 6 ? "已经升到底了（+6）" : "已经降到底了（-6）"
+            return
+        }
+        semitones = v
+        player.setSemitones(v)
+        if v == 0 {
+            status = "回到原调"
+        } else {
+            status = v > 0 ? "升 \(v) 个半音" : "降 \(-v) 个半音"
+        }
+    }
+
+    private func handlePitchError(_ msg: String) {
+        semitones = 0
+        player.setSemitones(0)
+        status = "\(msg)，已按原调放"
+    }
+
+    private var switchingVocal = false
+
+    /// 切原唱 / 伴奏：去 B 站找同一个歌名的另一版，换成它的直链接着唱。
+    /// B 站一个视频只有一条音轨，不存在“双声道一键切换”，所以这里是换源；
+    /// 找不到另一版就明说，不硬切。
+    func switchVocal() {
+        guard let song = current else {
+            status = "先点一首歌"
+            return
+        }
+        guard !switchingVocal else { return }
+        switchingVocal = true
+
+        let knownKind = song.kind ?? (Song.looksLikeAccompaniment(song.title) ? 0 : 1)
+        let target = knownKind == 0 ? 1 : 0
+        let targetName = target == 0 ? "伴奏" : "原唱"
+        let oldProgress = player.progress
+        let oldSeconds = song.seconds
+        let base = QueueStore.searchBase(song.title)
+        status = "正在找这首歌的\(targetName)版…"
+
+        Task { @MainActor in
+            defer { self.switchingVocal = false }
+            do {
+                let list = try await self.service.search(keyword: base + " " + targetName, page: 1)
+                let candidates = FeedModel.playable(list).filter { $0.bvid != song.bvid }
+                let matched = candidates.filter {
+                    target == 0 ? Song.looksLikeAccompaniment($0.title)
+                                : !Song.looksLikeAccompaniment($0.title)
+                }
+                let pool = matched.isEmpty ? candidates : matched
+                let close = pool.filter {
+                    oldSeconds == 0 || $0.seconds == 0 || abs($0.seconds - oldSeconds) <= 60
+                }
+                let finalPool = close.isEmpty ? pool : close
+                guard var best = finalPool.first else {
+                    self.status = "B 站上没找到这首歌的\(targetName)版，先接着放现在这版"
+                    return
+                }
+                best.kind = target
+                best.id = song.id
+                guard self.currentIndex >= 0, self.currentIndex < self.queue.count else { return }
+                self.queue[self.currentIndex] = best
+
+                self.semitones = 0
+                self.player.setSemitones(0)
+                let sameLength = oldSeconds == 0 || best.seconds == 0 || abs(best.seconds - oldSeconds) <= 15
+                self.playCurrent(startAt: sameLength ? oldProgress : 0)
+                self.status = "已换成\(targetName)版：\(best.title)"
+            } catch {
+                self.status = error.localizedDescription
+            }
+        }
+    }
+
+    /// 从标题里去掉“伴奏/原唱/【…】”这类词，留着歌名去搜另一版
+    static func searchBase(_ title: String) -> String {
+        var t = title
+        t = t.replacingOccurrences(of: "[【\\[（(].*?[】\\]）)]", with: " ", options: .regularExpression)
+        let words = ["原唱", "伴奏", "纯音乐", "消音", "翻唱", "完整版", "高清", "无损",
+                     "4K", "1080P", "60帧", "卡拉OK", "KTV", "MV"]
+        for w in words {
+            t = t.replacingOccurrences(of: w, with: " ", options: .caseInsensitive)
+        }
+        let parts = t.split(separator: " ").map(String.init)
+        return parts.isEmpty ? title : parts.prefix(5).joined(separator: " ")
+    }
+
     // MARK: - 播放
 
     func playNext(auto: Bool = false) {
@@ -220,8 +321,12 @@ final class QueueStore: ObservableObject {
         status = "唱完了，再点几首吧"
     }
 
-    func playCurrent() {
+    func playCurrent(startAt: Double = 0) {
         guard let song = current else { return }
+        if semitones != 0 {
+            semitones = 0
+            player.setSemitones(0)
+        }
         let token = UUID()
         playToken = token
         status = "正在取《\(song.title)》的播放地址…"
@@ -231,6 +336,9 @@ final class QueueStore: ObservableObject {
                 let info = try await self.service.stream(for: song.bvid)
                 guard self.playToken == token else { return }
                 self.player.load(url: info.url, referer: info.referer)
+                if startAt > 1 {
+                    self.player.seek(to: startAt)
+                }
                 LibraryStore.shared.record(song)
                 self.status = ""
             } catch {

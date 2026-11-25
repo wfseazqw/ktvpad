@@ -250,10 +250,11 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            infoLine("版本", "1.3（build 5）")
+            infoLine("版本", "1.4（build 6）")
             infoLine("歌源", "B 站公开搜索结果，不登录、不下载")
             infoLine("音源", "360P 视频，边下边播")
-            infoLine("升降调", "还没做，下一版再加")
+            infoLine("升降调", "±6 个半音；非原调时声音走第二路音轨")
+            infoLine("原唱/伴唱", "去 B 站换一版接着唱，同一首歌两版都有才行")
             Text("这个 App 只用来自己练歌，歌都来自 B 站公开视频，没有内置曲库。")
                 .font(.system(size: 11))
                 .foregroundColor(KTV.dim)

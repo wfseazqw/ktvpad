@@ -12,6 +12,8 @@ final class FeedModel: ObservableObject {
     private var page = 1
     private var token = UUID()
     private var loadingMore = false
+    /// 这一轮是按伴奏/原唱/不限 哪个搜的，翻页时给结果打同样的标记
+    private var lastType = 2
 
     /// type: 0 伴奏 / 1 原唱 / 2 不限
     func run(_ kw: String, type: Int = 0) {
@@ -26,6 +28,7 @@ final class FeedModel: ObservableObject {
         }
 
         keyword = full
+        lastType = type
         page = 1
         songs = []
         errorText = nil
@@ -40,7 +43,7 @@ final class FeedModel: ObservableObject {
             do {
                 let list = try await BiliService.shared.search(keyword: full, page: 1)
                 guard self.token == t else { return }
-                let usable = FeedModel.playable(list)
+                let usable = FeedModel.tagged(FeedModel.playable(list), type: type)
                 self.songs = usable
                 if usable.isEmpty { self.errorText = "没搜到能当单曲唱的结果，换个关键词试试" }
                 self.isLoading = false
@@ -60,6 +63,16 @@ final class FeedModel: ObservableObject {
         }
     }
 
+    /// 按搜索类型给结果打“伴奏/原唱”标记（不限就不打，播放时按标题猜）
+    static func tagged(_ list: [Song], type: Int) -> [Song] {
+        guard type == 0 || type == 1 else { return list }
+        return list.map { s in
+            var copy = s
+            copy.kind = type
+            return copy
+        }
+    }
+
     func loadMore() {
         guard hasRun, !isLoading, !loadingMore, !songs.isEmpty, page < 5 else { return }
         loadingMore = true
@@ -72,7 +85,8 @@ final class FeedModel: ObservableObject {
                 let list = try await BiliService.shared.search(keyword: kw, page: self.page)
                 guard self.token == t else { return }
                 let exists = Set(self.songs.map { $0.bvid })
-                let more = FeedModel.playable(list).filter { !exists.contains($0.bvid) }
+                let more = FeedModel.tagged(FeedModel.playable(list), type: self.lastType)
+                    .filter { !exists.contains($0.bvid) }
                 self.songs.append(contentsOf: more)
                 self.loadingMore = false
             } catch {
