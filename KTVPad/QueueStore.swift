@@ -428,6 +428,8 @@ final class QueueStore: ObservableObject {
         playToken = token
         currentStream = nil
         status = "正在取《\(song.title)》的播放地址…"
+        // 和取地址同时开始预取另一版，别等这首歌起来了才动手
+        prefetchAlternate(for: song)
 
         Task { @MainActor in
             do {
@@ -440,8 +442,6 @@ final class QueueStore: ObservableObject {
                 }
                 LibraryStore.shared.record(song)
                 self.status = ""
-                // 顺手把另一版预取好，等会切原伴唱就能秒换
-                self.prefetchAlternate(for: song)
             } catch {
                 guard self.playToken == token else { return }
                 self.status = error.localizedDescription
