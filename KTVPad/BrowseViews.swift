@@ -422,7 +422,7 @@ struct RankBlock: View {
                     .frame(maxWidth: .infinity, minHeight: 122)
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: compact ? 2 : 3), spacing: 0) {
-                    ForEach(Array(feed.songs.prefix(9).enumerated()), id: \.element.id) { idx, song in
+                    ForEach(Array(feed.songs.prefix(compact ? 6 : 9).enumerated()), id: \.element.id) { idx, song in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(String(format: "%02d", idx + 1))
