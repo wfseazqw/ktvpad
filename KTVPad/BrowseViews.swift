@@ -802,7 +802,7 @@ struct MineView: View {
                     .padding(.top, 110)
                 } else {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: compact ? 2 : 5), spacing: 10) {
-                        ForEach(songs) { song in
+                        ForEach(Array(songs.enumerated()), id: \.element.bvid) { _, song in
                             SongTextCard(song: song,
                                          isFavorite: lib.isFavorite(song),
                                          onPick: { onPick(song) },

@@ -24,6 +24,8 @@ final class BiliService {
     private let session: URLSession
     private let lock = NSLock()
     private var cookieReady = false
+    /// cid 缓存：同一首歌反复取地址时省一次请求
+    private var cidCache: [String: Int] = [:]
 
     private init() {
         let cfg = URLSessionConfiguration.default
@@ -108,6 +110,11 @@ final class BiliService {
     }
 
     private func cid(for bvid: String, referer: String) async throws -> Int {
+        lock.lock()
+        let cached = cidCache[bvid]
+        lock.unlock()
+        if let cached = cached { return cached }
+
         let viewURL = URL(string: "https://api.bilibili.com/x/web-interface/view?bvid=\(bvid)")!
         let viewData = try await get(viewURL, referer: referer)
         guard let viewJSON = try? JSONSerialization.jsonObject(with: viewData) as? [String: Any] else {
@@ -123,6 +130,9 @@ final class BiliService {
               let cid = first["cid"] as? Int else {
             throw BiliError.badData
         }
+        lock.lock()
+        cidCache[bvid] = cid
+        lock.unlock()
         return cid
     }
 

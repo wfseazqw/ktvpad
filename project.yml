@@ -29,8 +29,8 @@ targets:
       properties:
         CFBundleDisplayName: 随心K
         CFBundleName: KTVPad
-        CFBundleShortVersionString: "1.5"
-        CFBundleVersion: "7"
+        CFBundleShortVersionString: "1.6"
+        CFBundleVersion: "8"
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: true
         UILaunchScreen: {}

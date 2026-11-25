@@ -30,7 +30,12 @@ final class LibraryStore: ObservableObject {
 
     func record(_ song: Song) {
         history.removeAll { $0.bvid == song.bvid }
-        history.insert(song, at: 0)
+        // 换源那首歌会沿用队列里的 id；列表里若已有同 id，会换成新的，不然网格会空格
+        var item = song
+        if history.contains(where: { $0.id == item.id }) {
+            item.id = UUID()
+        }
+        history.insert(item, at: 0)
         if history.count > 30 { history.removeLast(history.count - 30) }
         save(history, hisKey)
     }

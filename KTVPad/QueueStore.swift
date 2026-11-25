@@ -56,6 +56,11 @@ final class QueueStore: ObservableObject {
         if d.object(forKey: "defaultSourceType") != nil {
             defaultSourceType = d.integer(forKey: "defaultSourceType")
         }
+        if let saved = d.dictionary(forKey: "ktv.paired") {
+            var m: [String: String] = [:]
+            for (k, v) in saved { if let s = v as? String { m[k] = s } }
+            pairedBvid = m
+        }
         player.setVolume(startVolume)
         player.onFinish = { [weak self] in
             Task { @MainActor in self?.playNext(auto: true) }
@@ -156,6 +161,23 @@ final class QueueStore: ObservableObject {
 
     func toggleMute() {
         player.toggleMute()
+        status = player.isMuted ? "静音了" : "取消静音，音量 \(Int((player.volume * 100).rounded()))%"
+    }
+
+    /// 音量键：给个明确反馈，别让人以为没反应
+    func volumeUp() {
+        player.volumeUp()
+        reportVolume()
+    }
+
+    func volumeDown() {
+        player.volumeDown()
+        reportVolume()
+    }
+
+    private func reportVolume() {
+        let pct = Int((player.volume * 100).rounded())
+        status = player.isMuted ? "音量 \(pct)%（现在是静音的）" : "音量 \(pct)%"
     }
 
     // MARK: - 升降调 / 原伴唱
@@ -187,10 +209,19 @@ final class QueueStore: ObservableObject {
     }
 
     private var switchingVocal = false
+    /// 播放时顺手把“另一版”预取好，切原伴唱就能秒换
+    private var altCache: [String: (song: Song, info: BiliService.StreamInfo, at: Date)] = [:]
+    private var prefetching: Set<String> = []
+    /// 当前这首歌正在用的直链（用来给“反向切换”存底）
+    private var currentStream: BiliService.StreamInfo?
+    /// 记录“谁和谁是同一首歌的两版”，下次还能优先挑回同一个
+    private var pairedBvid: [String: String] = [:] {
+        didSet { UserDefaults.standard.set(pairedBvid, forKey: "ktv.paired") }
+    }
 
     /// 切原唱 / 伴奏：去 B 站找同一个歌名的另一版，换成它的直链接着唱。
     /// B 站一个视频只有一条音轨，不存在“双声道一键切换”，所以这里是换源；
-    /// 找不到另一版就明说，不硬切。
+    /// 播放时会先把另一版预取好，所以切起来一般是秒换。
     func switchVocal() {
         guard let song = current else {
             status = "先点一首歌"
@@ -202,46 +233,105 @@ final class QueueStore: ObservableObject {
         let knownKind = song.kind ?? (Song.looksLikeAccompaniment(song.title) ? 0 : 1)
         let target = knownKind == 0 ? 1 : 0
         let targetName = target == 0 ? "伴奏" : "原唱"
-        let oldSeconds = song.seconds
-        let base = QueueStore.searchBase(song.title)
-        status = "正在找这首歌的\(targetName)版…"
 
+        // 1) 播放时已经预取好了：直接用，秒换
+        if let ready = altCache[song.bvid],
+           ready.song.bvid != song.bvid,
+           Date().timeIntervalSince(ready.at) < 300 {
+            applyAlternate(ready.song, ready.info, from: song, target: target, targetName: targetName)
+            switchingVocal = false
+            return
+        }
+
+        // 2) 没预取到（刚点歌就切、或者预取失败）：现找
+        status = "正在切到\(targetName)版…"
         Task { @MainActor in
             defer { self.switchingVocal = false }
             do {
-                let list = try await self.service.search(keyword: base + " " + targetName, page: 1)
-                let candidates = FeedModel.playable(list).filter { $0.bvid != song.bvid }
-                let matched = candidates.filter {
-                    target == 0 ? Song.looksLikeAccompaniment($0.title)
-                                : !Song.looksLikeAccompaniment($0.title)
-                }
-                let pool = matched.isEmpty ? candidates : matched
-                let close = pool.filter {
-                    oldSeconds == 0 || $0.seconds == 0 || abs($0.seconds - oldSeconds) <= 60
-                }
-                let finalPool = close.isEmpty ? pool : close
-                guard var best = finalPool.first else {
+                guard let found = try await self.findAlternate(for: song, target: target) else {
                     self.status = "B 站上没找到这首歌的\(targetName)版，先接着放现在这版"
                     return
                 }
-                best.kind = target
-                best.id = song.id
-                let sameLength = oldSeconds == 0 || best.seconds == 0 || abs(best.seconds - oldSeconds) <= 15
-                let info = try await self.service.stream(for: best.bvid)
-                guard self.currentIndex >= 0, self.currentIndex < self.queue.count,
-                      self.current?.id == song.id else { return }
-
-                self.semitones = 0
-                self.player.setSemitones(0)
-                self.queue[self.currentIndex] = best
-                // 旧歌一直放着，新版地址备好再换，避免黑屏卡顿
-                self.player.swap(to: info.url, referer: info.referer, bvid: best.bvid,
-                                 startAt: sameLength ? self.player.progress : 0)
-                LibraryStore.shared.record(best)
-                self.status = "已换成\(targetName)版：\(best.title)"
+                guard self.current?.id == song.id else { return }
+                self.altCache[song.bvid] = (found.song, found.info, Date())
+                self.applyAlternate(found.song, found.info, from: song, target: target, targetName: targetName)
             } catch {
                 self.status = error.localizedDescription
             }
+        }
+    }
+
+    /// 真正换源：旧歌继续放，新版备好再切
+    private func applyAlternate(_ best: Song, _ info: BiliService.StreamInfo,
+                                from old: Song, target: Int, targetName: String) {
+        guard currentIndex >= 0, currentIndex < queue.count, queue[currentIndex].id == old.id else { return }
+        var newSong = best
+        newSong.kind = target
+        newSong.id = old.id
+
+        semitones = 0
+        player.setSemitones(0)
+
+        // 反向也存一份：换回原来那版时同样秒切
+        if let oldInfo = currentStream {
+            altCache[best.bvid] = (old, oldInfo, Date())
+            pairedBvid[best.bvid] = old.bvid
+        }
+        pairedBvid[old.bvid] = best.bvid
+
+        queue[currentIndex] = newSong
+        let sameLength = old.seconds == 0 || best.seconds == 0 || abs(best.seconds - old.seconds) <= 15
+        player.swap(to: info.url, referer: info.referer, bvid: best.bvid,
+                    startAt: sameLength ? player.progress : 0)
+        currentStream = info
+        LibraryStore.shared.record(newSong)
+        status = "已换成\(targetName)版：\(best.title)"
+    }
+
+    /// 找另一版：搜同名歌、按时长挑最接近的一条，并取好直链
+    private func findAlternate(for song: Song, target: Int) async throws -> (song: Song, info: BiliService.StreamInfo)? {
+        let base = QueueStore.searchBase(song.title)
+        let targetName = target == 0 ? "伴奏" : "原唱"
+        let list = try await service.search(keyword: base + " " + targetName, page: 1)
+        var candidates = FeedModel.playable(list).filter { $0.bvid != song.bvid }
+
+        // 之前配过对的优先，省得这次挑错
+        if let known = pairedBvid[song.bvid],
+           let same = candidates.first(where: { $0.bvid == known }) {
+            let info = try await service.stream(for: same.bvid)
+            return (same, info)
+        }
+
+        let matched = candidates.filter {
+            target == 0 ? Song.looksLikeAccompaniment($0.title)
+                        : !Song.looksLikeAccompaniment($0.title)
+        }
+        if !matched.isEmpty { candidates = matched }
+        let oldSeconds = song.seconds
+        let close = candidates.filter {
+            oldSeconds == 0 || $0.seconds == 0 || abs($0.seconds - oldSeconds) <= 60
+        }
+        let pool = close.isEmpty ? candidates : close
+        let best = pool.min {
+            abs($0.seconds - oldSeconds) < abs($1.seconds - oldSeconds)
+        }
+        guard let pick = best else { return nil }
+        let info = try await service.stream(for: pick.bvid)
+        return (pick, info)
+    }
+
+    /// 播放时顺手预取另一版（失败就算了，切的时候再现找）
+    private func prefetchAlternate(for song: Song) {
+        guard altCache[song.bvid] == nil else { return }
+        guard !prefetching.contains(song.bvid) else { return }
+        let knownKind = song.kind ?? (Song.looksLikeAccompaniment(song.title) ? 0 : 1)
+        let target = knownKind == 0 ? 1 : 0
+        prefetching.insert(song.bvid)
+        Task { @MainActor in
+            defer { self.prefetching.remove(song.bvid) }
+            guard let found = try? await self.findAlternate(for: song, target: target) else { return }
+            guard self.current?.id == song.id else { return }
+            self.altCache[song.bvid] = (found.song, found.info, Date())
         }
     }
 
@@ -336,18 +426,22 @@ final class QueueStore: ObservableObject {
         }
         let token = UUID()
         playToken = token
+        currentStream = nil
         status = "正在取《\(song.title)》的播放地址…"
 
         Task { @MainActor in
             do {
                 let info = try await self.service.stream(for: song.bvid)
                 guard self.playToken == token else { return }
+                self.currentStream = info
                 self.player.load(url: info.url, referer: info.referer, bvid: song.bvid)
                 if startAt > 1 {
                     self.player.seek(to: startAt)
                 }
                 LibraryStore.shared.record(song)
                 self.status = ""
+                // 顺手把另一版预取好，等会切原伴唱就能秒换
+                self.prefetchAlternate(for: song)
             } catch {
                 guard self.playToken == token else { return }
                 self.status = error.localizedDescription

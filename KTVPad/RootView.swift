@@ -707,10 +707,10 @@ private struct PlayerBar: View {
                 store.toggleMute()
             }
             barButton("音－", icon: "speaker.wave.1.fill", width: compact ? 38 : 40) {
-                player.volumeDown()
+                store.volumeDown()
             }
             barButton("音＋", icon: "speaker.wave.3.fill", width: compact ? 38 : 40) {
-                player.volumeUp()
+                store.volumeUp()
             }
             barButton("降调", icon: "minus") { store.transpose(-1) }
             barButton("升调", icon: "plus") { store.transpose(1) }

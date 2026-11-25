@@ -223,11 +223,11 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            infoLine("版本", "1.5（build 7）")
+            infoLine("版本", "1.6（build 8）")
             infoLine("歌源", "B 站公开搜索结果，不登录、不下载")
             infoLine("音源", "360P 视频，边下边播")
             infoLine("升降调", "±6 个半音；第一次变调会先下一条几兆的音轨，之后在同一首里来回调是秒切")
-            infoLine("原唱/伴唱", "去 B 站换一版接着唱，同一首歌两版都有才行；换的时候旧歌一直放，不黑屏")
+            infoLine("原唱/伴唱", "去 B 站换一版接着唱；开歌时会先把另一版预取好，所以切起来是秒换")
             Text("这个 App 只用来自己练歌，歌都来自 B 站公开视频，没有内置曲库。")
                 .font(.system(size: 11))
                 .foregroundColor(KTV.dim)

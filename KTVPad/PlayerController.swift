@@ -290,8 +290,8 @@ final class PlayerController: ObservableObject {
         pitchAudio.volume = isMuted ? 0 : volume
     }
 
-    func volumeUp() { setVolume(volume + 0.08) }
-    func volumeDown() { setVolume(volume - 0.08) }
+    func volumeUp() { setVolume(volume + 0.1) }
+    func volumeDown() { setVolume(volume - 0.1) }
 
     func toggle() {
         if isPlaying {
