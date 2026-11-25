@@ -25,6 +25,13 @@ final class PitchAudioEngine {
     /// 第一次真正出声（每次 start 只回调一次）；用来让画面等声音，别让字幕跑到人声前面
     var onReady: (() -> Void)?
 
+    /// 人声消除：变调那一路也照样消（画面静音，声音全在这条管线里）
+    var vocalCut = false {
+        didSet { if vocalCut { cutLowpass = 0 } }
+    }
+    private var cutLowpass: Float = 0
+    private let cutAlpha: Float = 1 - expf(-2 * Float.pi * 150 / 44100)
+
     private var readyNotified = false
 
     var volume: Double = 0.7 {
@@ -244,6 +251,18 @@ final class PitchAudioEngine {
             let n = Int(min(srcList[i].mDataByteSize, dstList[i].mDataByteSize))
             memcpy(dst, src, n)
             dstList[i].mDataByteSize = UInt32(n)
+        }
+
+        // 人声消除：左右相减抵消中置人声，低频补回来
+        if vocalCut, let ch0 = buf.floatChannelData?[0], let ch1 = buf.floatChannelData?[1] {
+            let frames = Int(buf.frameLength)
+            for i in 0..<frames {
+                let mid = (ch0[i] + ch1[i]) * 0.5
+                cutLowpass += cutAlpha * (mid - cutLowpass)
+                let v = (ch0[i] - ch1[i]) * 0.5 + cutLowpass
+                ch0[i] = v
+                ch1[i] = v
+            }
         }
         return buf
     }

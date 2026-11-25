@@ -689,6 +689,7 @@ private struct PlayerBar: View {
     }
 
     private func vocalTitle(_ song: Song) -> String {
+        if player.vocalCut { return "还原人声" }
         let kind = song.kind ?? (Song.looksLikeAccompaniment(song.title) ? 0 : 1)
         return kind == 0 ? "切原唱" : "切伴奏"
     }

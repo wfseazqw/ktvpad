@@ -15,6 +15,8 @@ final class PlayerController: ObservableObject {
     @Published var volume: Double = 0.7
     /// 当前升/降的半音数；0 = 原调（原调时不启用第二路音频）
     @Published var semitones: Int = 0
+    /// 人声消除（消伴奏）：在本机把中置人声抵消，不换源、不联网
+    @Published var vocalCut = false
 
     /// 一首放完
     var onFinish: (() -> Void)?
@@ -40,6 +42,13 @@ final class PlayerController: ObservableObject {
     private var swapToken = UUID()
     private var preloadItem: AVPlayerItem?
     private var preloadObs: NSKeyValueObservation?
+
+    /// 人声消除：挂在 AVPlayerItem 上的音频 tap
+    private var vocalContext: VocalTapContext?
+    private var vocalTap: MTAudioProcessingTap?
+    private var tapSettingUp = false
+    /// 换源时记着当前是不是处在消人声状态，新源接上后恢复
+    private var pendingCut = false
 
     init() {
         player.actionAtItemEnd = .pause
@@ -103,11 +112,69 @@ final class PlayerController: ObservableObject {
         preloadObs?.invalidate()
     }
 
+    // MARK: - 人声消除
+
+    /// 切伴奏/还原人声：同一路音频里做，按下就生效，不联网
+    @discardableResult
+    func toggleVocalCut() -> Bool {
+        guard player.currentItem != nil else { return vocalCut }
+        vocalCut.toggle()
+        pitchAudio.vocalCut = vocalCut
+        if let ctx = vocalContext {
+            ctx.enabled = vocalCut
+        } else if vocalCut {
+            setupVocalTap()
+        }
+        return vocalCut
+    }
+
+    private func setupVocalTap() {
+        guard !tapSettingUp, let item = player.currentItem else { return }
+        tapSettingUp = true
+        item.asset.loadTracks(withMediaType: .audio) { [weak self] tracks, _ in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.tapSettingUp = false
+                guard item === self.player.currentItem else { return }
+                guard let track = tracks?.first else {
+                    self.vocalCut = false
+                    self.pitchAudio.vocalCut = false
+                    self.onPitchError?("这版没有音轨，消不了人声")
+                    return
+                }
+                let ctx = VocalTapContext()
+                ctx.enabled = self.vocalCut
+                guard let tap = VocalTap.make(context: ctx) else {
+                    self.vocalCut = false
+                    self.pitchAudio.vocalCut = false
+                    self.onPitchError?("人声消除没起来，先按原声放")
+                    return
+                }
+                let params = AVMutableAudioMixInputParameters(track: track)
+                params.audioTapProcessor = tap
+                let mix = AVMutableAudioMix()
+                mix.inputParameters = [params]
+                item.audioMix = mix
+                self.vocalContext = ctx
+                self.vocalTap = tap
+            }
+        }
+    }
+
+    private func resetVocalCut() {
+        vocalCut = false
+        pitchAudio.vocalCut = false
+        vocalContext = nil
+        vocalTap = nil
+        tapSettingUp = false
+    }
+
     // MARK: - 载入
 
     /// 载入直链。B 站 CDN 要 Referer，所以塞进 AVURLAsset 的请求头
     func load(url: URL, referer: String, bvid: String) {
         cancelSwap()
+        resetVocalCut()
         failure = nil
         failureReported = false
         progress = 0
@@ -143,6 +210,8 @@ final class PlayerController: ObservableObject {
     /// 换源（切原唱/伴奏）：旧歌继续放着，新直链准备好再换，避免黑屏卡顿
     func swap(to url: URL, referer: String, bvid: String, startAt: Double) {
         cancelSwap()
+        pendingCut = vocalCut
+        resetVocalCut()
         let token = UUID()
         swapToken = token
         failure = nil
@@ -184,6 +253,12 @@ final class PlayerController: ObservableObject {
         player.replaceCurrentItem(with: item)
         player.volume = Float(volume)
         player.isMuted = isMuted || semitones != 0
+        if pendingCut {
+            pendingCut = false
+            vocalCut = true
+            pitchAudio.vocalCut = true
+            setupVocalTap()
+        }
         if startAt > 1 {
             player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600),
                         toleranceBefore: .positiveInfinity,
@@ -328,6 +403,7 @@ final class PlayerController: ObservableObject {
 
     func stop() {
         cancelSwap()
+        resetVocalCut()
         player.pause()
         player.replaceCurrentItem(with: nil)
         pitchAudio.stop()

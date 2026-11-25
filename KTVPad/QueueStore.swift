@@ -227,12 +227,21 @@ final class QueueStore: ObservableObject {
             status = "先点一首歌"
             return
         }
+        let knownKind = song.kind ?? (Song.looksLikeAccompaniment(song.title) ? 0 : 1)
+
+        // 原唱版（或者没标清楚的）：直接在本机消人声，秒切，不联网
+        if player.vocalCut || knownKind != 0 {
+            let cut = player.toggleVocalCut()
+            status = cut ? "已消除人声（伴奏模式）" : "已还原人声（原唱）"
+            return
+        }
+
         guard !switchingVocal else { return }
         switchingVocal = true
 
-        let knownKind = song.kind ?? (Song.looksLikeAccompaniment(song.title) ? 0 : 1)
-        let target = knownKind == 0 ? 1 : 0
-        let targetName = target == 0 ? "伴奏" : "原唱"
+        let target = 1
+        let targetName = "原唱"
+
 
         // 1) 播放时已经预取好了：直接用，秒换
         if let ready = altCache[song.bvid],
