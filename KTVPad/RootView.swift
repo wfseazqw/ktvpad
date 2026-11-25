@@ -84,7 +84,7 @@ struct RootView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !store.isFullscreenPlaying {
-                PlayerBar(showQueue: $showQueue)
+                PlayerBar(player: store.player, showQueue: $showQueue)
             }
         }
         .overlay(alignment: .bottom) {
@@ -485,6 +485,7 @@ private struct QueueRow: View {
 private struct PlayerBar: View {
     @EnvironmentObject var store: QueueStore
     @EnvironmentObject var lib: LibraryStore
+    @ObservedObject var player: PlayerController
     @Binding var showQueue: Bool
 
     @State private var dragging = false
@@ -495,15 +496,15 @@ private struct PlayerBar: View {
             if let song = store.current {
                 HStack(spacing: 10) {
                     Slider(value: Binding(
-                        get: { dragging ? dragValue : store.player.progress },
+                        get: { dragging ? dragValue : player.progress },
                         set: { if dragging { dragValue = $0 } }
-                    ), in: 0...(max(store.player.duration, 1))) { editing in
+                    ), in: 0...(max(player.duration, 1))) { editing in
                         dragging = editing
-                        if !editing { store.player.seek(to: dragValue) }
+                        if !editing { player.seek(to: dragValue) }
                     }
                     .tint(Color(red: 1.0, green: 0.6, blue: 0.3))
 
-                    Text("\(timeText(dragging ? dragValue : store.player.progress)) / \(timeText(store.player.duration))")
+                    Text("\(timeText(dragging ? dragValue : player.progress)) / \(timeText(player.duration))")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundColor(KTV.dim)
                         .frame(width: 82, alignment: .trailing)
@@ -530,21 +531,21 @@ private struct PlayerBar: View {
 
                     Spacer(minLength: 4)
 
-                    barButton(store.player.isPlaying ? "暂停" : "继续",
-                              icon: store.player.isPlaying ? "pause.fill" : "play.fill") {
+                    barButton(player.isPlaying ? "暂停" : "继续",
+                              icon: player.isPlaying ? "pause.fill" : "play.fill") {
                         store.togglePlay()
                     }
                     barButton("重唱", icon: "arrow.counterclockwise") { store.restart() }
                     barButton("切歌", icon: "forward.end.fill") { store.playNext() }
-                    barButton(store.player.isMuted ? "取消静音" : "静音",
-                              icon: store.player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+                    barButton(player.isMuted ? "取消静音" : "静音",
+                              icon: player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
                         store.toggleMute()
                     }
                     barButton("音－", icon: "speaker.wave.1.fill", width: 40) {
-                        store.player.volumeDown()
+                        player.volumeDown()
                     }
                     barButton("音＋", icon: "speaker.wave.3.fill", width: 40) {
-                        store.player.volumeUp()
+                        player.volumeUp()
                     }
                     barButton(lib.isFavorite(song) ? "已收藏" : "收藏",
                               icon: lib.isFavorite(song) ? "heart.fill" : "heart") {
