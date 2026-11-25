@@ -610,9 +610,11 @@ private struct PlayerBar: View {
                 } else {
                     HStack(spacing: 8) {
                         songBlock(song)
-                        Spacer(minLength: 4)
-                        controls(song)
-                        Spacer(minLength: 4)
+                        // 键多了，窄一点的 iPad（810pt）放不下，给它一条横向滚动的余地
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            controls(song)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .padding(.horizontal, 16)
                 }
