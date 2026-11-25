@@ -161,7 +161,7 @@ struct SettingsView: View {
                     .toggleStyle(SwitchToggleStyle(tint: KTV.accentFlat))
             }
 
-            Text("第一次切伴奏会先下 28MB 的分离模型，之后离线可用；一首歌要算几十秒到一两分钟。关掉就退回左右声道消音（快，但会漏人声）。")
+            Text("第一次切伴奏会先下 28MB 的分离模型，之后离线可用；分离按 20 秒一段算，界面上会显示进度和每段耗时。关掉就退回左右声道消音（快，但会漏人声）。")
                 .font(.system(size: 11))
                 .foregroundColor(KTV.dim)
         }
@@ -233,7 +233,7 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            infoLine("版本", "1.8（build 10）")
+            infoLine("版本", "1.9（build 11）")
             infoLine("歌源", "B 站公开搜索结果，不登录、不下载")
             infoLine("音源", "360P 视频，边下边播")
             infoLine("升降调", "±6 个半音；第一次变调会先下一条几兆的音轨，之后在同一首里来回调是秒切")

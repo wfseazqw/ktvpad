@@ -498,6 +498,8 @@ final class QueueStore: ObservableObject {
         let token = UUID()
         playToken = token
         currentStream = nil
+        VocalSeparator.shared.cancel()
+        separatingBvid = nil
         status = "正在取《\(song.title)》的播放地址…"
         // 和取地址同时开始预取另一版，别等这首歌起来了才动手
         prefetchAlternate(for: song)

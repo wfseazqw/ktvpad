@@ -208,6 +208,10 @@ private struct TopBarHeightKey: PreferenceKey {
 }
 
 private struct SideNav: View {
+    @Environment(\.verticalSizeClass) private var vSize
+    /// iPhone 横屏时高度只有 390 左右，侧栏要缩一缩，不然上下都会被切掉
+    private var tight: Bool { vSize == .compact }
+
     @Binding var tab: Tab
     let compact: Bool
     var onSettings: () -> Void
@@ -217,50 +221,16 @@ private struct SideNav: View {
     var body: some View {
         Group {
             if compact {
-                VStack(spacing: 10) {
-                    Circle()
-                        .fill(KTV.cardHi)
-                        .frame(width: 34, height: 34)
-                        .overlay(
-                            Image(systemName: "music.mic")
-                                .font(.system(size: 15))
-                                .foregroundColor(KTV.dim)
-                        )
-                    menuButton(width: 40, height: 26)
-
-                    VStack(spacing: 6) {
-                        ForEach(Tab.allCases, id: \.self) { item in
-                            Button {
-                                onSelect(item)
-                            } label: {
-                                VStack(spacing: 2) {
-                                    Image(systemName: item.icon)
-                                        .font(.system(size: 15))
-                                    Text(item.rawValue)
-                                        .font(.system(size: 9))
-                                        .lineLimit(1)
-                                }
-                                .frame(width: 42, height: 46)
-                                .background(
-                                        Group {
-                                            if tab == item {
-                                                RoundedRectangle(cornerRadius: 9).fill(KTV.accent)
-                                            } else {
-                                                RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.06))
-                                            }
-                                        }
-                                    )
-                                    .foregroundColor(tab == item ? .white : .white.opacity(0.65))
-                            }
-                            .buttonStyle(.plain)
+                Group {
+                    if tight {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            compactNav
                         }
+                    } else {
+                        compactNav
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .padding(.top, 6)
-
-                    Spacer()
                 }
-                .padding(.top, 16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -328,6 +298,54 @@ private struct SideNav: View {
             }
         }
         .background(KTV.panel)
+    }
+
+    // iPhone 横屏：矮一半，保证五个页签都在屏幕里
+    private var compactNav: some View {
+        VStack(spacing: tight ? 4 : 10) {
+            Circle()
+                .fill(KTV.cardHi)
+                .frame(width: tight ? 26 : 34, height: tight ? 26 : 34)
+                .overlay(
+                    Image(systemName: "music.mic")
+                        .font(.system(size: tight ? 12 : 15))
+                        .foregroundColor(KTV.dim)
+                )
+            menuButton(width: 40, height: tight ? 22 : 26)
+
+            VStack(spacing: tight ? 4 : 6) {
+                ForEach(Tab.allCases, id: \.self) { item in
+                    Button {
+                        onSelect(item)
+                    } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: item.icon)
+                                .font(.system(size: tight ? 13 : 15))
+                            Text(item.rawValue)
+                                .font(.system(size: tight ? 8 : 9))
+                                .lineLimit(1)
+                        }
+                        .frame(width: 42, height: tight ? 36 : 46)
+                        .background(
+                            Group {
+                                if tab == item {
+                                    RoundedRectangle(cornerRadius: 9).fill(KTV.accent)
+                                } else {
+                                    RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.06))
+                                }
+                            }
+                        )
+                        .foregroundColor(tab == item ? .white : .white.opacity(0.65))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, tight ? 4 : 6)
+
+            if !tight { Spacer() }
+        }
+        .padding(.top, tight ? 6 : 16)
+        .frame(maxWidth: .infinity)
     }
 
     private func menuButton(width: CGFloat, height: CGFloat) -> some View {
