@@ -36,7 +36,9 @@ struct RootView: View {
     var body: some View {
         ZStack {
             HStack(spacing: 0) {
-                SideNav(tab: $tab) { newTab in
+                SideNav(tab: $tab,
+                        onSettings: { showSettings = true },
+                        onClearQueue: { store.clearPending() }) { newTab in
                     feed.clear()
                     tab = newTab
                 }
@@ -50,22 +52,30 @@ struct RootView: View {
                            onSubmit: runSearch,
                            onTypeChange: { t in
                                sourceType = t
+                               store.defaultSourceType = t
                                if feed.hasRun, !searchText.isEmpty { runSearch() }
                            },
                            onSettings: { showSettings = true })
                     Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
                     content
                 }
-
+            }
+            .background(KTV.bg)
+            .overlay(alignment: .trailing) {
                 if showQueue {
                     QueuePanel(onClose: { showQueue = false })
                         .frame(width: 296)
+                        .transition(.move(edge: .trailing))
+                        .shadow(color: .black.opacity(0.45), radius: 12, x: -4, y: 0)
                 }
             }
-            .background(KTV.bg)
 
             if let song = store.current, store.isFullscreenPlaying {
-                PlayerFullScreenView(song: song, player: store.player.player) {
+                PlayerFullScreenView(song: song,
+                                     player: store.player.player,
+                                     promptEnabled: store.promptEnabled,
+                                     promptSeconds: store.promptSeconds,
+                                     nextTitle: store.nextSong?.title) {
                     store.isFullscreenPlaying = false
                     resetIdle()
                 }
@@ -105,9 +115,11 @@ struct RootView: View {
             if opening { toast = "" }
         }
         .onReceive(ticker) { _ in tick() }
-        .sheet(isPresented: $showSettings) {
+        .onAppear { sourceType = store.defaultSourceType }
+        .fullScreenCover(isPresented: $showSettings) {
             SettingsView()
                 .environmentObject(store)
+                .preferredColorScheme(.dark)
         }
     }
 
@@ -115,7 +127,7 @@ struct RootView: View {
 
     @ViewBuilder private var content: some View {
         if feed.hasRun {
-            FeedResultView(feed: feed, onBack: { feed.clear() }, onPick: pick, onTop: top)
+            FeedResultView(feed: feed, onBack: { feed.clear() }, onPick: pick)
         } else {
             switch tab {
             case .recommend:
@@ -123,11 +135,11 @@ struct RootView: View {
             case .singer:
                 SingerView(onRun: runFromTab)
             case .category:
-                CategoryView(onRun: runFromTab)
+                CategoryView(onPick: pick)
             case .playlist:
-                PlaylistView(onPick: pick, onTop: top)
+                PlaylistView(onRun: runFromTab)
             case .mine:
-                MineView()
+                MineView(onPick: pick)
             }
         }
     }
@@ -145,10 +157,6 @@ struct RootView: View {
 
     private func pick(_ song: Song) {
         store.enqueue(song)
-    }
-
-    private func top(_ song: Song) {
-        store.topNext(song)
     }
 
     // MARK: - 闲置计时
@@ -174,30 +182,42 @@ struct RootView: View {
 
 private struct SideNav: View {
     @Binding var tab: Tab
+    var onSettings: () -> Void
+    var onClearQueue: () -> Void
     var onSelect: (Tab) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 Circle()
                     .fill(KTV.cardHi)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 42, height: 42)
                     .overlay(
                         Image(systemName: "music.mic")
-                            .font(.system(size: 15))
+                            .font(.system(size: 18))
                             .foregroundColor(KTV.dim)
                     )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("点歌台")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.white)
-                    Text("iPad KTV")
-                        .font(.system(size: 10))
-                        .foregroundColor(KTV.dim)
+                Text("点歌台")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white)
+                Text("iPad KTV")
+                    .font(.system(size: 10))
+                    .foregroundColor(KTV.dim)
+
+                Menu {
+                    Button("设置") { onSettings() }
+                    Button("清空已点") { onClearQueue() }
+                } label: {
+                    Text("···")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(.white.opacity(0.7))
+                        .frame(width: 44, height: 24)
+                        .background(Color.white.opacity(0.08))
+                        .cornerRadius(5)
                 }
-                Spacer(minLength: 0)
+                .padding(.top, 2)
             }
-            .padding(.top, 22)
+            .padding(.top, 20)
             .padding(.horizontal, 16)
 
             VStack(spacing: 6) {
@@ -230,7 +250,7 @@ private struct SideNav: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.top, 26)
+            .padding(.top, 22)
 
             Spacer()
 
@@ -490,7 +510,7 @@ private struct PlayerBar: View {
                 }
                 .padding(.horizontal, 16)
 
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     CoverImage(urlString: song.cover)
                         .frame(width: 88, height: 50)
                         .clipped()
@@ -506,7 +526,7 @@ private struct PlayerBar: View {
                             .foregroundColor(KTV.dim)
                             .lineLimit(1)
                     }
-                    .frame(width: 190, alignment: .leading)
+                    .frame(width: 150, alignment: .leading)
 
                     Spacer(minLength: 4)
 
@@ -519,6 +539,12 @@ private struct PlayerBar: View {
                     barButton(store.player.isMuted ? "取消静音" : "静音",
                               icon: store.player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
                         store.toggleMute()
+                    }
+                    barButton("音－", icon: "speaker.wave.1.fill", width: 40) {
+                        store.player.volumeDown()
+                    }
+                    barButton("音＋", icon: "speaker.wave.3.fill", width: 40) {
+                        store.player.volumeUp()
                     }
                     barButton(lib.isFavorite(song) ? "已收藏" : "收藏",
                               icon: lib.isFavorite(song) ? "heart.fill" : "heart") {
@@ -560,7 +586,7 @@ private struct PlayerBar: View {
         .background(KTV.panel.opacity(0.98).ignoresSafeArea(edges: .bottom))
     }
 
-    private func barButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+    private func barButton(_ title: String, icon: String, width: CGFloat = 50, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 3) {
                 Image(systemName: icon)
@@ -570,7 +596,7 @@ private struct PlayerBar: View {
                     .lineLimit(1)
             }
             .foregroundColor(.white.opacity(0.85))
-            .frame(width: 58, height: 50)
+            .frame(width: width, height: 50)
             .background(KTV.card.opacity(0.55))
             .cornerRadius(8)
         }

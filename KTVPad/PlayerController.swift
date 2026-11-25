@@ -10,6 +10,7 @@ final class PlayerController: ObservableObject {
     @Published var progress: Double = 0
     @Published var duration: Double = 0
     @Published var failure: String?
+    @Published var volume: Double = 0.7
 
     /// 一首放完
     var onFinish: (() -> Void)?
@@ -75,9 +76,18 @@ final class PlayerController: ObservableObject {
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 5
         player.replaceCurrentItem(with: item)
+        player.volume = Float(volume)
         player.play()
         isPlaying = true
     }
+
+    func setVolume(_ v: Double) {
+        volume = min(1, max(0, v))
+        player.volume = Float(volume)
+    }
+
+    func volumeUp() { setVolume(volume + 0.08) }
+    func volumeDown() { setVolume(volume - 0.08) }
 
     func toggle() {
         if isPlaying {

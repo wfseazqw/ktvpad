@@ -11,15 +11,50 @@ final class QueueStore: ObservableObject {
     @Published var autoFullscreenSeconds: Int = 30 {
         didSet { UserDefaults.standard.set(autoFullscreenSeconds, forKey: "autoFullscreenSeconds") }
     }
+    @Published var idlePlayEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(idlePlayEnabled, forKey: "idlePlayEnabled") }
+    }
+    @Published var promptEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(promptEnabled, forKey: "promptEnabled") }
+    }
+    @Published var promptSeconds: Int = 10 {
+        didSet { UserDefaults.standard.set(promptSeconds, forKey: "promptSeconds") }
+    }
+    @Published var startVolume: Double = 0.7 {
+        didSet {
+            UserDefaults.standard.set(startVolume, forKey: "startVolume")
+            player.setVolume(startVolume)
+        }
+    }
+    @Published var defaultSourceType: Int = 0 {
+        didSet { UserDefaults.standard.set(defaultSourceType, forKey: "defaultSourceType") }
+    }
 
     let player = PlayerController()
     private let service = BiliService.shared
     private var playToken = UUID()
 
     init() {
-        if UserDefaults.standard.object(forKey: "autoFullscreenSeconds") != nil {
-            autoFullscreenSeconds = UserDefaults.standard.integer(forKey: "autoFullscreenSeconds")
+        let d = UserDefaults.standard
+        if d.object(forKey: "autoFullscreenSeconds") != nil {
+            autoFullscreenSeconds = d.integer(forKey: "autoFullscreenSeconds")
         }
+        if d.object(forKey: "idlePlayEnabled") != nil {
+            idlePlayEnabled = d.bool(forKey: "idlePlayEnabled")
+        }
+        if d.object(forKey: "promptEnabled") != nil {
+            promptEnabled = d.bool(forKey: "promptEnabled")
+        }
+        if d.object(forKey: "promptSeconds") != nil {
+            promptSeconds = d.integer(forKey: "promptSeconds")
+        }
+        if d.object(forKey: "startVolume") != nil {
+            startVolume = d.double(forKey: "startVolume")
+        }
+        if d.object(forKey: "defaultSourceType") != nil {
+            defaultSourceType = d.integer(forKey: "defaultSourceType")
+        }
+        player.setVolume(startVolume)
         player.onFinish = { [weak self] in
             Task { @MainActor in self?.playNext(auto: true) }
         }
@@ -42,6 +77,7 @@ final class QueueStore: ObservableObject {
     // MARK: - 队列操作
 
     func enqueue(_ song: Song) {
+        autoFillRounds = 0
         queue.append(unique(song))
         if currentIndex < 0 {
             playNext()
@@ -126,11 +162,11 @@ final class QueueStore: ObservableObject {
         let target = currentIndex + 1
         if target >= queue.count {
             if auto {
-                player.stop()
-                queue.removeAll()
-                currentIndex = -1
-                isFullscreenPlaying = false
-                status = "唱完了，再点几首吧"
+                if idlePlayEnabled {
+                    continueWithRecommend()
+                } else {
+                    finishQueue()
+                }
             } else {
                 status = "已经是最后一首了"
             }
@@ -138,6 +174,50 @@ final class QueueStore: ObservableObject {
         }
         currentIndex = target
         playCurrent()
+    }
+
+    /// 闲置播放：已点唱完后，自动从热门伴奏里续几首
+    private var refilling = false
+    /// 自动续歌最多来两轮，免得取流一直失败时死循环
+    private var autoFillRounds = 0
+
+    private func continueWithRecommend() {
+        if refilling { return }
+        if autoFillRounds >= 2 {
+            finishQueue()
+            return
+        }
+        autoFillRounds += 1
+        refilling = true
+        status = "已点唱完了，接几首推荐接着放…"
+        Task { @MainActor in
+            defer { self.refilling = false }
+            do {
+                let songs = try await self.service.search(keyword: "热门伴奏", page: 1)
+                let usable = FeedModel.playable(songs)
+                    .filter { s in !self.queue.contains(where: { $0.bvid == s.bvid }) }
+                guard !usable.isEmpty else {
+                    self.finishQueue()
+                    return
+                }
+                let base = self.queue.count
+                for s in usable.prefix(5) {
+                    self.queue.append(self.unique(s))
+                }
+                self.currentIndex = base
+                self.playCurrent()
+            } catch {
+                self.finishQueue()
+            }
+        }
+    }
+
+    private func finishQueue() {
+        player.stop()
+        queue.removeAll()
+        currentIndex = -1
+        isFullscreenPlaying = false
+        status = "唱完了，再点几首吧"
     }
 
     func playCurrent() {
