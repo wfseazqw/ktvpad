@@ -25,7 +25,6 @@ struct RootView: View {
     @StateObject private var feed = FeedModel()
     @State private var tab: Tab = .recommend
     @State private var searchText = ""
-    @State private var sourceType = 0
     @State private var showSettings = false
     @State private var showQueue = false
     @State private var toast: String = ""
@@ -46,13 +45,12 @@ struct RootView: View {
 
                 VStack(spacing: 0) {
                     TopBar(searchText: $searchText,
-                           sourceType: $sourceType,
+                           sourceType: Binding(get: { store.defaultSourceType },
+                                               set: { store.defaultSourceType = $0 }),
                            feedActive: feed.hasRun,
                            onBack: { feed.clear() },
                            onSubmit: runSearch,
-                           onTypeChange: { t in
-                               sourceType = t
-                               store.defaultSourceType = t
+                           onTypeChange: { _ in
                                if feed.hasRun, !searchText.isEmpty { runSearch() }
                            },
                            onSettings: { showSettings = true })
@@ -115,7 +113,6 @@ struct RootView: View {
             if opening { toast = "" }
         }
         .onReceive(ticker) { _ in tick() }
-        .onAppear { sourceType = store.defaultSourceType }
         .fullScreenCover(isPresented: $showSettings) {
             SettingsView()
                 .environmentObject(store)
@@ -147,12 +144,12 @@ struct RootView: View {
     private func runSearch() {
         let kw = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !kw.isEmpty else { return }
-        feed.run(kw, type: sourceType)
+        feed.run(kw, type: store.defaultSourceType)
     }
 
     private func runFromTab(_ keyword: String) {
         searchText = keyword
-        feed.run(keyword, type: sourceType)
+        feed.run(keyword, type: store.defaultSourceType)
     }
 
     private func pick(_ song: Song) {
@@ -318,7 +315,9 @@ private struct TopBar: View {
             HStack(spacing: 2) {
                 ForEach(0..<types.count, id: \.self) { i in
                     Button {
-                        if sourceType != i { onTypeChange(i) }
+                        guard sourceType != i else { return }
+                        sourceType = i
+                        onTypeChange(i)
                     } label: {
                         Text(types[i])
                             .font(.system(size: 12, weight: sourceType == i ? .semibold : .regular))
