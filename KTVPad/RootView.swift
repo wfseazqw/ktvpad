@@ -273,7 +273,8 @@ private struct SideNav: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    // 图标和名字这一块在侧栏里居中
+                    VStack(spacing: 8) {
                         Circle()
                             .fill(KTV.cardHi)
                             .frame(width: 42, height: 42)
@@ -288,14 +289,16 @@ private struct SideNav: View {
                         Text("KTV 点歌台")
                             .font(.system(size: 10))
                             .foregroundColor(KTV.dim)
-                        Text("帆歌出品")
+                        Text("帆哥出品")
                             .font(.system(size: 9))
                             .foregroundColor(.white.opacity(0.3))
                         menuButton(width: 44, height: 24)
                             .padding(.top, 2)
                     }
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
                     .padding(.top, 20)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 10)
 
                     VStack(spacing: 6) {
                         ForEach(Tab.allCases, id: \.self) { item in
@@ -365,7 +368,7 @@ private struct SideNav: View {
                     .font(.system(size: tight ? 7 : 9))
                     .foregroundColor(KTV.dim)
                     .lineLimit(1)
-                Text("帆歌出品")
+                Text("帆哥出品")
                     .font(.system(size: tight ? 6 : 8))
                     .foregroundColor(.white.opacity(0.3))
                     .lineLimit(1)
