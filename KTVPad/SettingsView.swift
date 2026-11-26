@@ -155,13 +155,13 @@ struct SettingsView: View {
                 .font(.system(size: 11))
                 .foregroundColor(KTV.dim)
 
-            row("真分离伴奏", detail: "用本机模型把人声拆掉，伴奏更干净") {
+            row("真分离伴奏（默认）", detail: "切伴奏面板里的默认选项：开着用人声分离，关掉用人声消除") {
                 Toggle("", isOn: $store.trueSeparation)
                     .labelsHidden()
                     .toggleStyle(SwitchToggleStyle(tint: KTV.accentFlat))
             }
 
-            Text("第一次切伴奏会先下 28MB 的分离模型，之后离线可用；分离按 20 秒一段算，界面上会显示进度和每段耗时。关掉就退回左右声道消音（快，但会漏人声）。")
+            Text("第一次切伴奏会先下 28MB 的分离模型，之后离线可用；分离按 5 秒一段算，界面上会显示进度。这里只决定默认值——点“切伴奏”弹出的面板里，随时能改选人声消除（快，但会漏人声）或人声分离。")
                 .font(.system(size: 11))
                 .foregroundColor(KTV.dim)
         }

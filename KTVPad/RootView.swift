@@ -587,6 +587,8 @@ private struct QueueRow: View {
 
 // MARK: - 底部控制条
 
+private enum BarPanel: Equatable { case none, vocalMode, tuning }
+
 private struct PlayerBar: View {
     @EnvironmentObject var store: QueueStore
     @EnvironmentObject var lib: LibraryStore
@@ -596,6 +598,7 @@ private struct PlayerBar: View {
 
     @State private var dragging = false
     @State private var dragValue: Double = 0
+    @State private var panel: BarPanel = .none
 
     var body: some View {
         VStack(spacing: compact ? 4 : 6) {
@@ -660,6 +663,9 @@ private struct PlayerBar: View {
         }
         .padding(.vertical, compact ? 6 : 8)
         .background(KTV.panel.opacity(0.98).ignoresSafeArea(edges: .bottom))
+        .overlay {
+            if panel != .none { panelLayer() }
+        }
     }
 
     private func songBlock(_ song: Song) -> some View {
@@ -720,19 +726,14 @@ private struct PlayerBar: View {
             }
             barButton("重唱", icon: "arrow.counterclockwise") { store.restart() }
             barButton("切歌", icon: "forward.end.fill") { store.playNext() }
-            barButton(vocalTitle(song), icon: "music.note.list") { store.switchVocal() }
+            barButton(vocalTitle(song), icon: "music.note.list") { onVocalTap(song) }
             barButton(player.isMuted ? "取消静音" : "静音",
                       icon: player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
                 store.toggleMute()
             }
-            barButton("音－", icon: "speaker.wave.1.fill", width: compact ? 38 : 40) {
-                store.volumeDown()
+            barButton("调音", icon: "slider.horizontal.3") {
+                openPanel(panel == .tuning ? .none : .tuning)
             }
-            barButton("音＋", icon: "speaker.wave.3.fill", width: compact ? 38 : 40) {
-                store.volumeUp()
-            }
-            barButton("降调", icon: "minus") { store.transpose(-1) }
-            barButton("升调", icon: "plus") { store.transpose(1) }
             barButton(lib.isFavorite(song) ? "已收藏" : "收藏",
                       icon: lib.isFavorite(song) ? "heart.fill" : "heart") {
                 lib.toggleFavorite(song)
@@ -762,6 +763,154 @@ private struct PlayerBar: View {
             .frame(width: width ?? (compact ? 40 : 44), height: compact ? 46 : 50)
             .background(KTV.card.opacity(0.55))
             .cornerRadius(8)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 底栏上浮出来的小面板
+    private func openPanel(_ p: BarPanel) {
+        withAnimation(.easeInOut(duration: 0.15)) { panel = p }
+    }
+
+    private func closePanel() { openPanel(.none) }
+
+    /// 点“切伴奏”：已经在伴奏里就直接还原；本身是伴奏版就换源找原唱；其余先让人选方式
+    private func onVocalTap(_ song: Song) {
+        if player.sepMode || player.vocalCut {
+            store.switchVocal()
+            return
+        }
+        let kind = song.kind ?? (Song.looksLikeAccompaniment(song.title) ? 0 : 1)
+        if kind == 0 {
+            store.switchVocal()
+            return
+        }
+        openPanel(.vocalMode)
+    }
+
+    private func panelLayer() -> some View {
+        ZStack {
+            Color.black.opacity(0.5).ignoresSafeArea()
+                .onTapGesture { closePanel() }
+            VStack {
+                Spacer()
+                switch panel {
+                case .vocalMode: vocalPanel()
+                case .tuning: tuningPanel()
+                case .none: EmptyView()
+                }
+            }
+            .padding(.bottom, compact ? 92 : 100)
+            .padding(.horizontal, 16)
+        }
+        .transition(.opacity)
+    }
+
+    private func panelCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.white)
+            content()
+            Button { closePanel() } label: {
+                Text("取消")
+                    .font(.system(size: 12))
+                    .foregroundColor(KTV.dim)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 1)
+        }
+        .padding(14)
+        .frame(width: compact ? 300 : 360)
+        .background(RoundedRectangle(cornerRadius: 12).fill(KTV.card))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08)))
+    }
+
+    private func vocalPanel() -> some View {
+        panelCard("用哪种方式切伴奏") {
+            methodRow("人声消除", detail: "左右声道消音，秒切；残留人声会多一点", on: !store.trueSeparation) {
+                store.trueSeparation = false
+                store.switchVocal(method: .cut)
+                closePanel()
+            }
+            methodRow("人声分离", detail: "本机模型真分离，最干净；第一次要算一会儿", on: store.trueSeparation) {
+                store.trueSeparation = true
+                store.switchVocal(method: .separate)
+                closePanel()
+            }
+        }
+    }
+
+    private func methodRow(_ title: String, detail: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.white)
+                    Text(detail)
+                        .font(.system(size: 10))
+                        .foregroundColor(KTV.dim)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 13))
+                    .foregroundColor(on ? Color(red: 1.0, green: 0.6, blue: 0.3) : .white.opacity(0.22))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.05)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func tuningPanel() -> some View {
+        panelCard("调音") {
+            // 音量：滑块
+            HStack(spacing: 8) {
+                Image(systemName: player.isMuted ? "speaker.slash.fill" : "speaker.wave.1.fill")
+                    .font(.system(size: 11))
+                    .foregroundColor(KTV.dim)
+                    .frame(width: 16)
+                Slider(value: Binding(get: { player.volume }, set: { player.setVolume($0) }), in: 0...1)
+                    .tint(Color(red: 1.0, green: 0.6, blue: 0.3))
+                Text("\(Int((player.volume * 100).rounded()))%")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(KTV.dim)
+                    .frame(width: 40, alignment: .trailing)
+            }
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+            // 音调：加减
+            HStack(spacing: 10) {
+                Text("音调")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.white)
+                Spacer(minLength: 4)
+                stepButton("－") { store.transpose(-1) }
+                Text(semitoneText)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.white)
+                    .frame(width: 44)
+                stepButton("＋") { store.transpose(1) }
+            }
+        }
+    }
+
+    private var semitoneText: String {
+        if store.semitones == 0 { return "原调" }
+        return store.semitones > 0 ? "升 \(store.semitones)" : "降 \(-store.semitones)"
+    }
+
+    private func stepButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 40, height: 30)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
         }
         .buttonStyle(.plain)
     }

@@ -231,7 +231,12 @@ final class QueueStore: ObservableObject {
     /// 切原唱 / 伴奏：去 B 站找同一个歌名的另一版，换成它的直链接着唱。
     /// B 站一个视频只有一条音轨，不存在“双声道一键切换”，所以这里是换源；
     /// 播放时会先把另一版预取好，所以切起来一般是秒换。
-    func switchVocal() {
+    /// 切伴奏的两种方式：消音（左右声道，秒切）/ 分离（本机模型，最干净）
+    enum VocalMethod: Equatable { case cut, separate }
+
+    func switchVocal() { switchVocal(method: nil) }
+
+    func switchVocal(method: VocalMethod?) {
         guard let song = current else {
             status = "先点一首歌"
             return
@@ -251,14 +256,13 @@ final class QueueStore: ObservableObject {
             return
         }
 
-        // 原唱版：本机模型真分离（第一次要下模型 + 算一遍）
-        if knownKind != 0, trueSeparation {
-            startTrueSeparation(for: song)
-            return
-        }
-
-        // 原唱版但关掉了真分离：退回左右声道消音，秒切，不联网
+        // 原唱版：按按钮上选的方式走。没指定就看设置里的默认（人声分离）
         if knownKind != 0 {
+            let wantSeparate = method.map { $0 == .separate } ?? trueSeparation
+            if wantSeparate {
+                startTrueSeparation(for: song)
+                return
+            }
             let cut = player.toggleVocalCut()
             status = cut ? "已消除人声（伴奏模式）" : "已还原人声（原唱）"
             return
