@@ -28,7 +28,7 @@ final class VocalSeparator {
             case .modelLoadFailed: return "分离模型加载失败"
             case .separateFailed: return "人声分离没跑起来"
             case .cancelled: return "分离已取消"
-            case .tooSlow: return "这台机器跑这个模型太慢（20 秒音频算了 2 分半以上），先换回消音模式"
+            case .tooSlow: return "这台机器跑这个模型太慢（5 秒音频算了 2 分半以上），先换回消音模式"
             }
         }
     }
@@ -43,8 +43,9 @@ final class VocalSeparator {
     static let modelDownloadURL = URL(string:
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/UVR_MDXNET_KARA.onnx")!
 
-    /// 分段长度（采样点）：20 秒
-    private static let chunkFrames = 44100 * 20
+    /// 分段长度（采样点）：5 秒。KARA 模型原生段长约 5.9 秒，喂进去不超过这个长度，
+    /// 内存就压在 1.2GB 不涨；喂 20 秒一段，每段要额外吃近 2GB，手机上直接被系统杀掉。
+    private static let chunkFrames = 44100 * 5
     /// 段与段之间做 12ms 淡入淡出，避免接缝“咔”一声
     private static let fadeFrames = 512
 
@@ -95,7 +96,11 @@ final class VocalSeparator {
     func instrumental(for bvid: String,
                       progress: @escaping (String) -> Void) async throws -> URL {
         cancelFlag = false
-        if let cached = cachedInstrumental(for: bvid) { return cached }
+        KTVLog.add("sep start \(bvid) " + KTVMem.desc())
+        if let cached = cachedInstrumental(for: bvid) {
+            KTVLog.add("sep use cache " + KTVMem.desc())
+            return cached
+        }
 
         try await ensureModel(progress: progress)
 
@@ -114,6 +119,7 @@ final class VocalSeparator {
             }
         }
 
+        KTVLog.add("sep decode ok \(source.left.count) frames " + KTVMem.desc())
         let out = cacheDirectory.appendingPathComponent("\(bvid)-inst.wav")
         progress("正在分离人声…")
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
@@ -191,6 +197,7 @@ final class VocalSeparator {
         }
         engine = e
         engineModelPath = path
+        KTVLog.add("sep engine created " + KTVMem.desc())
         return e
     }
 
@@ -230,6 +237,7 @@ final class VocalSeparator {
             if cancelFlag { throw SepError.cancelled }
             let len = min(chunk, total - offset)
             let t0 = Date()
+            KTVLog.add("sep chunk \(index)/\(chunkCount) begin off=\(offset) len=\(len) " + KTVMem.desc())
 
             let outPtr: UnsafePointer<SherpaOnnxSourceSeparationOutput>? = left.withUnsafeBufferPointer { lb in
                 right.withUnsafeBufferPointer { rb in
@@ -244,8 +252,12 @@ final class VocalSeparator {
                     }
                 }
             }
-            guard let out = outPtr else { throw SepError.separateFailed }
+            guard let out = outPtr else {
+                KTVLog.add("sep chunk \(index) process returned null " + KTVMem.desc())
+                throw SepError.separateFailed
+            }
             let numStems = Int(out.pointee.num_stems)
+            KTVLog.add("sep chunk \(index)/\(chunkCount) proc \(String(format: "%.2f", Date().timeIntervalSince(t0)))s stems=\(numStems) " + KTVMem.desc())
             guard numStems >= 1 else {
                 SherpaOnnxDestroySourceSeparationOutput(out)
                 throw SepError.separateFailed
@@ -267,6 +279,7 @@ final class VocalSeparator {
                 outR[offset + i] = r
             }
             SherpaOnnxDestroySourceSeparationOutput(out)
+            KTVLog.add("sep chunk \(index)/\(chunkCount) copied \(frames) frames " + KTVMem.desc())
 
             // 接缝淡入淡出
             if offset > 0 {
@@ -299,6 +312,7 @@ final class VocalSeparator {
         if cancelFlag { throw SepError.cancelled }
         KTVLog.add("sep: 分离算完 \(total) 帧 / \(chunkCount) 段，准备写 wav")
         writeWav(left: outL, right: outR, frames: total, to: output)
+        KTVLog.add("sep wav written " + KTVMem.desc())
         KTVLog.add("sep: wav 写完 \(total) 帧")
     }
 
