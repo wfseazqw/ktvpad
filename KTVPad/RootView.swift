@@ -179,6 +179,8 @@ struct RootView: View {
                 .environmentObject(store)
                 .preferredColorScheme(.dark)
         }
+        // 弹键盘时整页不要被顶上去：键盘浮在画面上，搜索框原地不动
+        .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 
     // MARK: - 内容区
