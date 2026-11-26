@@ -19,54 +19,84 @@ enum KTVMem {
     static func desc() -> String { "mem=\(residentMB())MB" }
 }
 
-/// 闪退兜底：信号（SIGABRT / SIGSEGV …）和 ObjC 异常都往 Documents/KTVCrash.txt 写一行，
-/// 顺带记下最后一条日志。iOS 不给 .ips 的时候，靠这个知道崩在哪一步、是什么信号。
+// MARK: - 崩溃兜底（全部用文件级全局 + 全局函数：@convention(c) 里不能捕获类型上下文）
+
+let ktvCrashLogPath: String = FileManager.default
+    .urls(for: .documentDirectory, in: .userDomainMask)[0]
+    .appendingPathComponent("KTVCrash.txt").path
+
+private var ktvCrashPathC: UnsafeMutablePointer<CChar>?
+private let ktvCrashBuf = UnsafeMutablePointer<CChar>.allocate(capacity: 600)
+private let ktvCrashDigits = UnsafeMutablePointer<CChar>.allocate(capacity: 16)
+
+/// 信号处理里不能分配内存，数字手写在静态缓冲里
+private func ktvNumText(_ v: Int32) -> UnsafePointer<CChar> {
+    var i = 14
+    ktvCrashDigits[15] = 0
+    var n = v
+    if n == 0 {
+        ktvCrashDigits[14] = 48
+        i = 13
+    }
+    while n > 0 {
+        ktvCrashDigits[i] = CChar(48 + Int(n % 10))
+        n /= 10
+        i -= 1
+    }
+    return UnsafePointer(ktvCrashDigits + i + 1)
+}
+
+private func ktvAppendRaw(_ text: String) {
+    let fm = FileManager.default
+    if !fm.fileExists(atPath: ktvCrashLogPath) { fm.createFile(atPath: ktvCrashLogPath, contents: nil) }
+    guard let fh = FileHandle(forWritingAtPath: ktvCrashLogPath) else { return }
+    fh.write(Data(text.utf8))
+    try? fh.close()
+}
+
+/// 收到致命信号时：把“信号号 + 最后一条日志”追加到 KTVCrash.txt，再按系统默认方式退出
+private func ktvSignalHandler(_ sig: Int32) {
+    if let path = ktvCrashPathC {
+        let fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
+        if fd >= 0 {
+            ktvCrashBuf[0] = 0
+            _ = strlcat(ktvCrashBuf, "\nsig=", 600)
+            _ = strlcat(ktvCrashBuf, ktvNumText(sig), 600)
+            _ = strlcat(ktvCrashBuf, " last=", 600)
+            _ = strlcat(ktvCrashBuf, ktvLastLinePtr, 600)
+            _ = strlcat(ktvCrashBuf, "\n", 600)
+            _ = write(fd, UnsafeRawPointer(ktvCrashBuf), strlen(ktvCrashBuf))
+            close(fd)
+        }
+    }
+    _ = signal(sig, SIG_DFL)
+    _ = raise(sig)
+}
+
+private func ktvExceptionHandler(_ exc: NSException) {
+    let text = "\nEXCEPTION \(exc.name.rawValue): \(exc.reason ?? "")\n"
+        + exc.callStackSymbols.joined(separator: "\n") + "\n"
+    ktvAppendRaw(text)
+}
+
+/// 装一次就够：信号 + ObjC 异常 + 内存警告/进后台都留痕
 enum KTVCrash {
     private static var installed = false
-    private static let crashPath: String = FileManager.default
-        .urls(for: .documentDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("KTVCrash.txt").path
-    private static var pathPtr: UnsafeMutablePointer<CChar>?
-    private static let buf = UnsafeMutablePointer<CChar>.allocate(capacity: 600)
-    private static let digits = UnsafeMutablePointer<CChar>.allocate(capacity: 16)
 
     static func install() {
         guard !installed else { return }
         installed = true
 
-        let bytes = Array(crashPath.utf8)
+        let bytes = Array(ktvCrashLogPath.utf8)
         let p = UnsafeMutablePointer<CChar>.allocate(capacity: bytes.count + 1)
         for (i, b) in bytes.enumerated() { p[i] = CChar(bitPattern: b) }
         p[bytes.count] = 0
-        pathPtr = p
+        ktvCrashPathC = p
 
-        let handler: @convention(c) (Int32) -> Void = { sig in
-            if let path = pathPtr {
-                let fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
-                if fd >= 0 {
-                    buf[0] = 0
-                    _ = strlcat(buf, "\nsig=", 600)
-                    _ = strlcat(buf, numText(sig), 600)
-                    _ = strlcat(buf, " last=", 600)
-                    _ = strlcat(buf, KTVLog.lastLinePtr, 600)
-                    _ = strlcat(buf, "\n", 600)
-                    _ = write(fd, UnsafeRawPointer(buf), strlen(buf))
-                    close(fd)
-                }
-            }
-            _ = signal(sig, SIG_DFL)
-            _ = raise(sig)
-        }
         for s in [SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
-            _ = signal(s, handler)
+            _ = signal(s, ktvSignalHandler)
         }
-
-        let excHandler: @convention(c) (NSException) -> Void = { exc in
-            let text = "\nEXCEPTION \(exc.name.rawValue): \(exc.reason ?? "")\n"
-                + exc.callStackSymbols.joined(separator: "\n") + "\n"
-            appendRaw(text)
-        }
-        NSSetUncaughtExceptionHandler(excHandler)
+        NSSetUncaughtExceptionHandler(ktvExceptionHandler)
 
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
                                               object: nil, queue: nil) { _ in
@@ -77,30 +107,5 @@ enum KTVCrash {
             KTVLog.add("app entered background " + KTVMem.desc())
         }
         KTVLog.add("diag installed " + KTVMem.desc())
-    }
-
-    /// 信号里不能分配内存，数字手写在静态缓冲里
-    private static func numText(_ v: Int32) -> UnsafePointer<CChar> {
-        var i = 14
-        digits[15] = 0
-        var n = v
-        if n == 0 {
-            digits[14] = 48
-            i = 13
-        }
-        while n > 0 {
-            digits[i] = CChar(48 + Int(n % 10))
-            n /= 10
-            i -= 1
-        }
-        return UnsafePointer(digits + i + 1)
-    }
-
-    private static func appendRaw(_ text: String) {
-        let fm = FileManager.default
-        if !fm.fileExists(atPath: crashPath) { fm.createFile(atPath: crashPath, contents: nil) }
-        guard let fh = FileHandle(forWritingAtPath: crashPath) else { return }
-        fh.write(Data(text.utf8))
-        try? fh.close()
     }
 }

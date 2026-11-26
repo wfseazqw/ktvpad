@@ -1,6 +1,10 @@
 import Foundation
 import Darwin
 
+/// 崩溃处理器要读“最后一行”，所以放文件级全局：在 @convention(c) 闭包里不能捕获类型上下文，
+/// 只能引用全局变量 / 全局函数，否则编译报 “cannot be formed from a closure that captures context”
+let ktvLastLinePtr = UnsafeMutablePointer<CChar>.allocate(capacity: 400)
+
 /// 极简诊断日志：同步写 Documents/KTVLog.txt，超过 300KB 滚到 KTVLog.old.txt。
 /// 同步写是为了崩溃前最后一行一定已经落盘，专门用来定位闪退点。
 enum KTVLog {
@@ -9,12 +13,9 @@ enum KTVLog {
         .appendingPathComponent("KTVLog.txt").path
     private static let lock = NSLock()
 
-    /// 崩溃处理器要读“最后一行”，所以常驻一块静态缓冲，不碰堆
-    static let lastLinePtr = UnsafeMutablePointer<CChar>.allocate(capacity: 400)
-
     static func add(_ msg: String) {
         let full = String(format: "%.1f ", Date().timeIntervalSince1970) + msg
-        _ = full.withCString { strlcpy(lastLinePtr, $0, 400) }
+        _ = full.withCString { strlcpy(ktvLastLinePtr, $0, 400) }
         lock.lock()
         defer { lock.unlock() }
         let fm = FileManager.default
