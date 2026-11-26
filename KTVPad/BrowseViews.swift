@@ -105,7 +105,7 @@ struct SongGrid: View {
     }
 }
 
-/// 单行文字：放得下就一动不动；放不下就在框里先往左滑露出结尾、再滑回来露出开头，来回摇摆
+/// 单行文字：放得下就用普通文字一动不动；放不下才在框里先往左滑露出结尾、再滑回来露出开头
 struct MarqueeText: View {
     let text: String
     var size: CGFloat
@@ -113,14 +113,28 @@ struct MarqueeText: View {
     var color: Color = .white
 
     var body: some View {
-        GeometryReader { geo in
-            MarqueeRun(text: text, size: size, weight: weight, color: color, avail: geo.size.width)
+        if #available(iOS 16.0, *) {
+            // 交给布局系统自己量：放得下就选第一份静态文字，放不下才退回滚动版。
+            // 每次布局都重新挑一次，所以横竖屏一切换就立刻换成对的那一份，不存在“启动时算一次”的旧状态
+            ViewThatFits(in: .horizontal) {
+                staticLabel
+                ScrollingTitle(text: text, size: size, weight: weight, color: color)
+            }
+        } else {
+            ScrollingTitle(text: text, size: size, weight: weight, color: color)
         }
-        .clipped()
+    }
+
+    private var staticLabel: some View {
+        Text(text)
+            .font(.system(size: size, weight: weight))
+            .foregroundColor(color)
+            .lineLimit(1)
+            .fixedSize()
     }
 }
 
-/// 量“文字在屏幕上真实排出来有多宽”，不拿字体表推算宽度，避免推算偏大误判成放不下
+/// 量“文字在屏幕上真实排出来有多宽”
 private struct MarqueeWidthKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
@@ -128,70 +142,64 @@ private struct MarqueeWidthKey: PreferenceKey {
     }
 }
 
-private struct MarqueeRun: View {
+/// 触发重新判断的键：可用宽度或文字宽度一变就重来一轮
+private struct MarqueeKey: Equatable {
+    let avail: CGFloat
+    let text: CGFloat
+}
+
+/// 滚动版：可用宽度由 GeometryReader 当场给，滚不滚也是当场现算，不看启动时的快照
+private struct ScrollingTitle: View {
     let text: String
     let size: CGFloat
     let weight: Font.Weight
     let color: Color
-    /// 外层给这个文字留了多少宽
-    let avail: CGFloat
 
-    /// 手机横屏（高度 size class 变成 compact）一律不滚
-    @Environment(\.verticalSizeClass) private var vSize
-
-    @State private var contentWidth: CGFloat = 0
     @State private var shift: CGFloat = 0
-    @State private var token = 0
-
-    /// 还差多少才放得下；放得下就是 0
-    private var overflow: CGFloat { max(0, contentWidth - avail) }
-
-    /// 只有“确实放不下”才滚。两个硬条件：横屏不滚；宽度量到了、且真的超出 8pt 才滚
-    private var scrolls: Bool {
-        guard vSize != .compact, avail > 8, contentWidth > 0 else { return false }
-        return overflow > 8
-    }
+    @State private var textWidth: CGFloat = 0
 
     var body: some View {
-        Text(text)
-            .font(.system(size: size, weight: weight))
-            .foregroundColor(color)
-            .lineLimit(1)
-            .fixedSize()
-            .background(
-                GeometryReader { g in
-                    Color.clear.preference(key: MarqueeWidthKey.self, value: g.size.width)
+        GeometryReader { geo in
+            let avail = geo.size.width
+            Text(text)
+                .font(.system(size: size, weight: weight))
+                .foregroundColor(color)
+                .lineLimit(1)
+                .fixedSize()
+                .background(
+                    GeometryReader { g in
+                        Color.clear.preference(key: MarqueeWidthKey.self, value: g.size.width)
+                    }
+                )
+                .offset(x: shift)
+                .frame(width: avail, height: geo.size.height, alignment: .leading)
+                .task(id: MarqueeKey(avail: (avail * 2).rounded() / 2,
+                                     text: (textWidth * 2).rounded() / 2)) {
+                    await runLoop(avail: avail)
                 }
-            )
-            // 放得下时位移直接钉死为 0，残留的旧动画位移也不会被画出来
-            .offset(x: scrolls ? shift : 0)
-            .frame(maxHeight: .infinity, alignment: .leading)
-            .onPreferenceChange(MarqueeWidthKey.self) { w in
-                guard abs(w - contentWidth) > 0.5 else { return }
-                contentWidth = w
-                restart()
-            }
-            .onAppear { restart() }
-            .onChange(of: avail) { _ in restart() }
-            .onChange(of: vSize) { _ in restart() }
+        }
+        .clipped()
+        .onPreferenceChange(MarqueeWidthKey.self) { w in
+            guard abs(w - textWidth) > 0.5 else { return }
+            textWidth = w
+        }
     }
 
-    private func restart() {
-        token += 1
-        let mine = token
-
+    /// 宽度或方向一变，id 就变，上一轮任务被取消，这里按当前真实宽度重新起一轮
+    private func runLoop(avail: CGFloat) async {
         var none = Transaction()
         none.disablesAnimations = true
         withTransaction(none) { shift = 0 }
 
-        guard scrolls else { return }
+        let overflow = max(0, textWidth - avail)
+        guard avail > 8, textWidth > 0, overflow > 4 else { return }
         let distance = overflow + 6
         let duration = Double(distance) / 26
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            guard mine == token, scrolls else { return }
-            withAnimation(.linear(duration: duration).repeatForever(autoreverses: true)) {
-                shift = -distance
-            }
+
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        guard !Task.isCancelled else { return }
+        withAnimation(.linear(duration: duration).repeatForever(autoreverses: true)) {
+            shift = -distance
         }
     }
 }
