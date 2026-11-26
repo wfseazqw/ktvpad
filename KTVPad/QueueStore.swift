@@ -46,6 +46,8 @@ final class QueueStore: ObservableObject {
     private var sepPrefetching = false
     /// 这一轮里分离失败过的歌，先跳过，别在它身上反复重试
     private var prefetchFailed: Set<String> = []
+    /// 已点列表变化就存一次，下次开 App 恢复
+    private var queueSaver: AnyCancellable?
 
     init() {
         let d = UserDefaults.standard
@@ -73,6 +75,19 @@ final class QueueStore: ObservableObject {
             pairedBvid = m
         }
         player.setVolume(startVolume)
+        // 上次退出的已点列表接着用，除非用户自己清空
+        if let data = d.data(forKey: "ktv.queue"),
+           let songs = try? JSONDecoder().decode([Song].self, from: data),
+           !songs.isEmpty {
+            queue = songs
+            // 回来后先不自动开唱，等用户点「下一首」或再点一首歌
+            currentIndex = -1
+            status = "已恢复上次的已点列表：\(songs.count) 首"
+        }
+        // 之后列表一有变化就存起来
+        queueSaver = $queue.sink { [weak self] songs in
+            Task { @MainActor in self?.saveQueue(songs) }
+        }
         player.onFinish = { [weak self] in
             Task { @MainActor in self?.playNext(auto: true) }
         }
@@ -99,6 +114,12 @@ final class QueueStore: ObservableObject {
     }
 
     // MARK: - 队列操作
+
+    /// 把已点列表存进本地，下次开 App 直接恢复
+    private func saveQueue(_ songs: [Song]) {
+        guard let data = try? JSONEncoder().encode(songs) else { return }
+        UserDefaults.standard.set(data, forKey: "ktv.queue")
+    }
 
     func enqueue(_ song: Song) {
         queue.append(unique(song))
