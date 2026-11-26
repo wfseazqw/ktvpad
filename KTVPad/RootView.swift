@@ -75,7 +75,9 @@ struct RootView: View {
                     content
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // 键盘不要参与布局：弹出来只是浮在上面，整页原地不动
+            .ignoresSafeArea(.keyboard)
             .background(KTV.bg)
             // 已点：浮层。顶部让开搜索栏，宽度固定，不参与主界面布局
             if showQueue {
