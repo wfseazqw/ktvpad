@@ -112,29 +112,19 @@ struct MarqueeText: View {
     var weight: Font.Weight = .regular
     var color: Color = .white
 
-    private var uiWeight: UIFont.Weight {
-        if weight == .black { return .black }
-        if weight == .heavy { return .heavy }
-        if weight == .bold { return .bold }
-        if weight == .semibold { return .semibold }
-        if weight == .medium { return .medium }
-        if weight == .light { return .light }
-        if weight == .thin { return .thin }
-        return .regular
-    }
-
-    /// 用 UIKit 字体量文字真实宽度（和 SwiftUI 的 .system 字体一致），不靠逐帧布局测量
-    private var measuredWidth: CGFloat {
-        let f = UIFont.systemFont(ofSize: size, weight: uiWeight)
-        return (text as NSString).size(withAttributes: [.font: f]).width
-    }
-
     var body: some View {
         GeometryReader { geo in
-            MarqueeRun(text: text, size: size, weight: weight, color: color,
-                       avail: geo.size.width, textWidth: measuredWidth)
+            MarqueeRun(text: text, size: size, weight: weight, color: color, avail: geo.size.width)
         }
         .clipped()
+    }
+}
+
+/// 量“文字在屏幕上真实排出来有多宽”，不拿字体表推算宽度，避免推算偏大误判成放不下
+private struct MarqueeWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
@@ -143,42 +133,52 @@ private struct MarqueeRun: View {
     let size: CGFloat
     let weight: Font.Weight
     let color: Color
+    /// 外层给这个文字留了多少宽
     let avail: CGFloat
-    let textWidth: CGFloat
 
-    /// 手机横屏（高度 size class 变成 compact）时不滚：横屏本来基本都能放下，滚起来反而碍事
+    /// 手机横屏（高度 size class 变成 compact）一律不滚
     @Environment(\.verticalSizeClass) private var vSize
 
-    /// 宽度不够时还差多少；放得下就是 0
-    private var overflow: CGFloat { max(0, textWidth - avail) }
-    /// 差 4pt 以内当放得下：这点差值肉眼看不出来，不值得滚
-    private var scrolls: Bool { vSize != .compact && avail > 8 && overflow > 4 }
-
+    @State private var contentWidth: CGFloat = 0
     @State private var shift: CGFloat = 0
     @State private var token = 0
-    @State private var lastAvail: CGFloat = -1
+
+    /// 还差多少才放得下；放得下就是 0
+    private var overflow: CGFloat { max(0, contentWidth - avail) }
+
+    /// 只有“确实放不下”才滚。两个硬条件：横屏不滚；宽度量到了、且真的超出 8pt 才滚
+    private var scrolls: Bool {
+        guard vSize != .compact, avail > 8, contentWidth > 0 else { return false }
+        return overflow > 8
+    }
 
     var body: some View {
         Text(text)
             .font(.system(size: size, weight: weight))
             .foregroundColor(color)
             .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .offset(x: shift)
+            .fixedSize()
+            .background(
+                GeometryReader { g in
+                    Color.clear.preference(key: MarqueeWidthKey.self, value: g.size.width)
+                }
+            )
+            // 放得下时位移直接钉死为 0，残留的旧动画位移也不会被画出来
+            .offset(x: scrolls ? shift : 0)
             .frame(maxHeight: .infinity, alignment: .leading)
-            .onAppear { restart() }
-            .onChange(of: avail) { newValue in
-                guard abs(newValue - lastAvail) > 0.5 else { return }
+            .onPreferenceChange(MarqueeWidthKey.self) { w in
+                guard abs(w - contentWidth) > 0.5 else { return }
+                contentWidth = w
                 restart()
             }
+            .onAppear { restart() }
+            .onChange(of: avail) { _ in restart() }
             .onChange(of: vSize) { _ in restart() }
     }
 
-    /// 每次都先把位移无动画归零（顺带掐掉上一轮 repeatForever），再按当前宽度决定要不要重新滚
     private func restart() {
         token += 1
         let mine = token
-        lastAvail = avail
 
         var none = Transaction()
         none.disablesAnimations = true
@@ -378,6 +378,13 @@ private struct BannerItem {
     let image: String
 }
 
+/// 一轮拖动的手势方向：开手时定一次，全程不再改判
+private enum DragAxis: Equatable {
+    case none
+    case horizontal
+    case vertical
+}
+
 struct RecommendView: View {
     var onRun: (String) -> Void
     var onPick: (Song) -> Void
@@ -385,6 +392,8 @@ struct RecommendView: View {
     @State private var bannerIndex = 0
     /// 手指标尺：拖动时卡片跟着手指实时位移，松手清零
     @State private var dragX: CGFloat = 0
+    /// 这一轮手势是横向还是纵向，开手时定一次，全程不再改判，避免中途被竖向滚动抢走后失灵
+    @State private var dragAxis: DragAxis = .none
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -425,10 +434,9 @@ struct RecommendView: View {
         compact ? min(max(260, vw - 56), 340) : min(520, vw - 280)
     }
 
-    /// 越靠中间越大，越靠两边越小；position 是“当前停在第几张”（拖动时是小数）
-    private func scaleFor(_ i: Int, position: CGFloat) -> CGFloat {
-        let d = min(1, abs(CGFloat(i) - position) / 1.8)
-        return 1 - 0.22 * d
+    /// 越靠两边越小，当前这张满尺寸
+    private func scaleFor(_ i: Int) -> CGFloat {
+        i == bannerIndex ? 1 : 0.86
     }
 
     /// 顶部板块：自己算位移，不用 ScrollView，横屏竖屏都能拖
@@ -440,7 +448,6 @@ struct RecommendView: View {
                 let spacing: CGFloat = 12
                 let step = cw + spacing
                 let sideInset = max(0, (vw - cw) / 2)
-                let position = CGFloat(bannerIndex) - dragX / step
 
                 ZStack(alignment: .leading) {
                     HStack(spacing: spacing) {
@@ -449,7 +456,7 @@ struct RecommendView: View {
                                        subtitle: banners[i].subtitle,
                                        image: banners[i].image) { onRun(banners[i].keyword) }
                                 .frame(width: cw, height: cardHeight)
-                                .scaleEffect(scaleFor(i, position: position))
+                                .scaleEffect(scaleFor(i))
                         }
                     }
                     .offset(x: sideInset - CGFloat(bannerIndex) * step + dragX)
@@ -457,22 +464,8 @@ struct RecommendView: View {
                 .frame(width: vw, alignment: .leading)
                 .clipped()
                 .contentShape(Rectangle())
-                .highPriorityGesture(
-                    DragGesture(minimumDistance: 12)
-                        .onChanged { v in
-                            guard abs(v.translation.width) > abs(v.translation.height) else { return }
-                            dragX = max(-step * 1.5, min(step * 1.5, v.translation.width))
-                        }
-                        .onEnded { v in
-                            let moved = v.predictedEndTranslation.width
-                            var target = bannerIndex
-                            if moved < -step * 0.3 { target += 1 }
-                            else if moved > step * 0.3 { target -= 1 }
-                            target = min(max(target, 0), banners.count - 1)
-                            dragX = 0
-                            withAnimation(.easeOut(duration: 0.3)) { bannerIndex = target }
-                        }
-                )
+                // 用 simultaneousGesture：竖向页面滚动照常，横向拖动也不会被它中途掐断
+                .simultaneousGesture(dragGesture(step: step))
                 .overlay(alignment: .leading) {
                     if !compact { arrow(-1) }
                 }
@@ -488,20 +481,70 @@ struct RecommendView: View {
                         .fill(i == bannerIndex ? KTV.accentFlat : Color.white.opacity(0.18))
                         .frame(width: i == bannerIndex ? 18 : 6, height: 3)
                         .onTapGesture {
-                            dragX = 0
-                            withAnimation(.easeOut(duration: 0.3)) { bannerIndex = i }
+                            withAnimation(.easeOut(duration: 0.3)) {
+                                dragX = 0
+                                bannerIndex = i
+                            }
                         }
                 }
             }
         }
     }
 
+    private func dragGesture(step: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 6)
+            .onChanged { v in
+                let dx = v.translation.width
+                let dy = v.translation.height
+                if dragAxis == .none {
+                    if abs(dx) > abs(dy) + 4 { dragAxis = .horizontal }
+                    else if abs(dy) > abs(dx) + 4 { dragAxis = .vertical }
+                    else { return }
+                }
+                guard dragAxis == .horizontal else { return }
+                dragX = rubberBanded(dx, step: step)
+            }
+            .onEnded { v in
+                let axis = dragAxis
+                dragAxis = .none
+                guard axis == .horizontal else {
+                    if dragX != 0 {
+                        withAnimation(.easeOut(duration: 0.2)) { dragX = 0 }
+                    }
+                    return
+                }
+                var target = bannerIndex
+                let moved = v.predictedEndTranslation.width
+                if moved < -step * 0.25 { target += 1 }
+                else if moved > step * 0.25 { target -= 1 }
+                target = min(max(target, 0), banners.count - 1)
+                // 位移和页码在同一个动画里收尾，不再先瞬间归零再翻页（那样会顿一下）
+                withAnimation(.easeOut(duration: 0.3)) {
+                    dragX = 0
+                    bannerIndex = target
+                }
+            }
+    }
+
+    /// 拖动位移：中间区域 1:1 跟手；到第一张再往右 / 最后一张再往左，用阻尼拉一下再弹回，不至于完全没反应
+    private func rubberBanded(_ dx: CGFloat, step: CGFloat) -> CGFloat {
+        if dx > 0 && bannerIndex == 0 {
+            return min(dx * 0.22, step * 0.3)
+        }
+        if dx < 0 && bannerIndex == banners.count - 1 {
+            return max(dx * 0.22, -step * 0.3)
+        }
+        return max(-step, min(step, dx))
+    }
+
     private func arrow(_ dir: Int) -> some View {
         let enabled = dir < 0 ? bannerIndex > 0 : bannerIndex < banners.count - 1
         return Button {
             let target = min(max(bannerIndex + dir, 0), banners.count - 1)
-            dragX = 0
-            withAnimation(.easeOut(duration: 0.3)) { bannerIndex = target }
+            withAnimation(.easeOut(duration: 0.3)) {
+                dragX = 0
+                bannerIndex = target
+            }
         } label: {
             Image(systemName: dir < 0 ? "chevron.left" : "chevron.right")
                 .font(.system(size: 14, weight: .bold))
@@ -1184,3 +1227,4 @@ struct SongTextCard: View {
         .onTapGesture { onPick() }
     }
 }
+
