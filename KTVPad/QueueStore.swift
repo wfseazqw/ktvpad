@@ -46,7 +46,7 @@ final class QueueStore: ObservableObject {
     /// 后台预分离的轮次号：换歌 / 手动切伴奏时 +1，旧的那轮立刻作废
     private var prefetchGeneration = 0
     /// 同一时间只跑一个预分离任务
-    private var prefetching = false
+    private var sepPrefetching = false
     /// 这一轮里分离失败过的歌，先跳过，别在它身上反复重试
     private var prefetchFailed: Set<String> = []
 
@@ -539,15 +539,15 @@ final class QueueStore: ObservableObject {
         // 手动分离正在跑的时候不插队，等它算完（换歌时会重新规划）
         guard separatingBvid == nil else { return }
         guard !queue.isEmpty, currentIndex >= 0, currentIndex < queue.count else { return }
-        guard !prefetching else { return }
+        guard !sepPrefetching else { return }
 
         prefetchGeneration += 1
         let gen = prefetchGeneration
 
-        prefetching = true
+        sepPrefetching = true
         Task { @MainActor in
             defer {
-                self.prefetching = false
+                self.sepPrefetching = false
                 // 这一轮是被换歌 / 手动切伴奏顶掉的，按新状态重新来一轮
                 if self.prefetchGeneration != gen { self.prefetchUpcomingSeparations() }
             }
@@ -619,3 +619,4 @@ final class QueueStore: ObservableObject {
         player.toggle()
     }
 }
+
