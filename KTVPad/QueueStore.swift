@@ -11,9 +11,6 @@ final class QueueStore: ObservableObject {
     @Published var autoFullscreenSeconds: Int = 30 {
         didSet { UserDefaults.standard.set(autoFullscreenSeconds, forKey: "autoFullscreenSeconds") }
     }
-    @Published var idlePlayEnabled: Bool = true {
-        didSet { UserDefaults.standard.set(idlePlayEnabled, forKey: "idlePlayEnabled") }
-    }
     @Published var promptEnabled: Bool = true {
         didSet { UserDefaults.standard.set(promptEnabled, forKey: "promptEnabled") }
     }
@@ -54,9 +51,6 @@ final class QueueStore: ObservableObject {
         let d = UserDefaults.standard
         if d.object(forKey: "autoFullscreenSeconds") != nil {
             autoFullscreenSeconds = d.integer(forKey: "autoFullscreenSeconds")
-        }
-        if d.object(forKey: "idlePlayEnabled") != nil {
-            idlePlayEnabled = d.bool(forKey: "idlePlayEnabled")
         }
         if d.object(forKey: "promptEnabled") != nil {
             promptEnabled = d.bool(forKey: "promptEnabled")
@@ -107,7 +101,6 @@ final class QueueStore: ObservableObject {
     // MARK: - 队列操作
 
     func enqueue(_ song: Song) {
-        autoFillRounds = 0
         queue.append(unique(song))
         if currentIndex < 0 {
             playNext()
@@ -129,7 +122,6 @@ final class QueueStore: ObservableObject {
     /// 播放全部：把整页歌单排到待唱列表，并立刻从第一首开唱
     func playAll(_ songs: [Song]) {
         guard !songs.isEmpty else { return }
-        autoFillRounds = 0
         if currentIndex >= 0 {
             // 正在唱：这批歌插到当前曲后面，接着唱
             var at = currentIndex + 1
@@ -479,50 +471,6 @@ final class QueueStore: ObservableObject {
         }
         currentIndex = target
         playCurrent()
-    }
-
-    /// 闲置播放：已点唱完后，自动从热门伴奏里续几首
-    private var refilling = false
-    /// 自动续歌最多来两轮，免得取流一直失败时死循环
-    private var autoFillRounds = 0
-
-    private func continueWithRecommend() {
-        if refilling { return }
-        if autoFillRounds >= 2 {
-            finishQueue()
-            return
-        }
-        autoFillRounds += 1
-        refilling = true
-        status = "已点唱完了，接几首推荐接着放…"
-        Task { @MainActor in
-            defer { self.refilling = false }
-            do {
-                let songs = try await self.service.search(keyword: "热门伴奏", page: 1)
-                let usable = FeedModel.playable(songs)
-                    .filter { s in !self.queue.contains(where: { $0.bvid == s.bvid }) }
-                guard !usable.isEmpty else {
-                    self.finishQueue()
-                    return
-                }
-                let base = self.queue.count
-                for s in usable.prefix(5) {
-                    self.queue.append(self.unique(s))
-                }
-                self.currentIndex = base
-                self.playCurrent()
-            } catch {
-                self.finishQueue()
-            }
-        }
-    }
-
-    private func finishQueue() {
-        player.stop()
-        queue.removeAll()
-        currentIndex = -1
-        isFullscreenPlaying = false
-        status = "唱完了，再点几首吧"
     }
 
     /// 手动切伴奏前先让出分离引擎：作废当前那轮预分离，正在算的那首也停掉

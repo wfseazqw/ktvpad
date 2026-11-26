@@ -52,7 +52,7 @@ struct RootView: View {
                     barPanel = .none
                     tab = newTab
                 }
-                .frame(width: compact ? 66 : 158)
+                .frame(width: compact ? 66 : 95)
 
                 VStack(spacing: 0) {
                     TopBar(searchText: $searchText,
@@ -82,7 +82,7 @@ struct RootView: View {
                 // 点别的地方就把已点面板收回去（左侧导航留出来，点它直接切页签）
                 Color.black.opacity(0.35)
                     .ignoresSafeArea()
-                    .padding(.leading, compact ? 66 : 158)
+                    .padding(.leading, compact ? 66 : 95)
                     .contentShape(Rectangle())
                     .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { showQueue = false } }
                     .transition(.opacity)
@@ -305,16 +305,18 @@ private struct SideNav: View {
                             Button {
                                 onSelect(item)
                             } label: {
-                                HStack(spacing: 10) {
+                                HStack(spacing: 6) {
                                     Image(systemName: item.icon)
-                                        .font(.system(size: 15))
-                                        .frame(width: 20)
+                                        .font(.system(size: 13))
+                                        .frame(width: 18)
                                     Text(item.rawValue)
-                                        .font(.system(size: 14, weight: tab == item ? .semibold : .regular))
+                                        .font(.system(size: 13, weight: tab == item ? .semibold : .regular))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
                                     Spacer(minLength: 0)
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 11)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 10)
                                 .background(
                                     Group {
                                         if tab == item {
@@ -329,15 +331,17 @@ private struct SideNav: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.top, 22)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 18)
 
                     Spacer()
 
                     Text("歌源：B 站")
-                        .font(.system(size: 10))
+                        .font(.system(size: 9))
                         .foregroundColor(.white.opacity(0.25))
-                        .padding(.horizontal, 16)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .padding(.horizontal, 8)
                         .padding(.bottom, 14)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -145,16 +145,6 @@ struct SettingsView: View {
                 radios(["伴奏", "原唱", "不限"], selected: store.defaultSourceType) { store.defaultSourceType = $0 }
             }
 
-            row("闲置播放", detail: "播完已点后自动接着播推荐") {
-                Toggle("", isOn: $store.idlePlayEnabled)
-                    .labelsHidden()
-                    .toggleStyle(SwitchToggleStyle(tint: KTV.accentFlat))
-            }
-
-            Text("打开后，已点列表唱完不会停，会从热门伴奏里续几首接着放。")
-                .font(.system(size: 11))
-                .foregroundColor(KTV.dim)
-
             row("真分离伴奏（默认）", detail: "切伴奏面板里的默认选项：开着用人声分离，关掉用人声消除") {
                 Toggle("", isOn: $store.trueSeparation)
                     .labelsHidden()
