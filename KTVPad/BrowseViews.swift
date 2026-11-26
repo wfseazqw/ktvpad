@@ -104,6 +104,59 @@ struct SongGrid: View {
     }
 }
 
+/// 单行文字：宽度放得下就静止，放不下就在框里左右来回滚动（不截断、不撑宽布局）
+private struct MarqueeWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+struct MarqueeText: View {
+    let text: String
+    var size: CGFloat
+    var weight: Font.Weight = .regular
+    var color: Color = .white
+    var gap: CGFloat = 28
+
+    @State private var textWidth: CGFloat = 0
+    @State private var running = false
+
+    private var label: some View {
+        Text(text)
+            .font(.system(size: size, weight: weight))
+            .foregroundColor(color)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .background(
+                GeometryReader { g in
+                    Color.clear.preference(key: MarqueeWidthKey.self, value: g.size.width)
+                }
+            )
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let over = textWidth > geo.size.width + 0.5
+            HStack(spacing: gap) {
+                label
+                if over { label }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .offset(x: (over && running) ? -(textWidth + gap) : 0)
+            .animation(over ? .linear(duration: Double((textWidth + gap) / 26)).repeatForever(autoreverses: true)
+                             : .default,
+                       value: running)
+            .frame(maxHeight: .infinity, alignment: .leading)
+        }
+        .clipped()
+        .onPreferenceChange(MarqueeWidthKey.self) { w in
+            guard w > 0, abs(w - textWidth) > 0.5 else { return }
+            textWidth = w
+            running = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { running = true }
+        }
+    }
+}
+
 /// 带序号的歌曲行（分类页 / 搜索列表用）
 struct SongRow: View {
     let index: Int
@@ -120,13 +173,12 @@ struct SongRow: View {
                 .foregroundColor(.white.opacity(0.35))
                 .frame(width: compact ? 20 : 24, alignment: .leading)
 
-            // 只有歌名是弹性宽度：其他列都定死，这样行不会撑出右边界，歌名自动截断
-            Text(song.title)
-                .font(.system(size: compact ? 13 : 14))
-                .foregroundColor(.white.opacity(0.92))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // 歌名是弹性宽度：放得下就静止，超长就在框内左右滚动，不会把右边挤出去
+            MarqueeText(text: song.title,
+                        size: compact ? 13 : 14,
+                        color: .white.opacity(0.92))
+                .frame(maxWidth: .infinity)
+                .frame(height: compact ? 17 : 18)
 
             Text(song.author)
                 .font(.system(size: compact ? 10.5 : 12))
@@ -548,11 +600,9 @@ struct RankBlock: View {
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .foregroundColor(idx < 3 ? KTV.accentFlat : .white.opacity(0.3))
                                 .frame(width: 20, alignment: .leading)
-                            Text(song.title)
-                                .font(.system(size: 13))
-                                .foregroundColor(.white.opacity(0.88))
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            MarqueeText(text: song.title, size: 13, color: .white.opacity(0.88))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 17)
                             Text(song.author)
                                 .font(.system(size: 10))
                                 .foregroundColor(KTV.dim)
@@ -613,10 +663,9 @@ struct RankBlock: View {
                                 Text(String(format: "%02d", idx + 1))
                                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                                     .foregroundColor(idx < 3 ? KTV.accentFlat : .white.opacity(0.3))
-                                Text(song.title)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.white.opacity(0.88))
-                                    .lineLimit(1)
+                                MarqueeText(text: song.title, size: 12, color: .white.opacity(0.88))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 15)
                             }
                             Text(song.author)
                                 .font(.system(size: 10))
