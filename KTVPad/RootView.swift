@@ -54,25 +54,31 @@ struct RootView: View {
                 }
                 .frame(width: compact ? 66 : 95)
 
+                // 搜索栏单独做成顶部安全区插入（safeAreaInset），不参与下面内容区的布局；
+                // 键盘弹出时只压下面这块，搜索栏钉在顶部不动
                 VStack(spacing: 0) {
-                    TopBar(searchText: $searchText,
-                           sourceType: Binding(get: { store.defaultSourceType },
-                                               set: { store.defaultSourceType = $0 }),
-                           feedActive: feed.hasRun,
-                           compact: compact,
-                           onBack: { feed.clear() },
-                           onSubmit: runSearch,
-                           onTypeChange: { _ in
-                               if feed.hasRun, !searchText.isEmpty { runSearch() }
-                           },
-                           onSettings: { showSettings = true })
-                    .background(
-                        GeometryReader { geo in
-                            Color.clear.preference(key: TopBarHeightKey.self, value: geo.size.height)
-                        }
-                    )
-                    Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
                     content
+                }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+                        TopBar(searchText: $searchText,
+                               sourceType: Binding(get: { store.defaultSourceType },
+                                                   set: { store.defaultSourceType = $0 }),
+                               feedActive: feed.hasRun,
+                               compact: compact,
+                               onBack: { feed.clear() },
+                               onSubmit: runSearch,
+                               onTypeChange: { _ in
+                                   if feed.hasRun, !searchText.isEmpty { runSearch() }
+                               },
+                               onSettings: { showSettings = true })
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(key: TopBarHeightKey.self, value: geo.size.height)
+                            }
+                        )
+                        Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -558,6 +564,7 @@ private struct TopBar: View {
 private struct QueuePanel: View {
     @EnvironmentObject var store: QueueStore
     var onClose: () -> Void
+    @State private var menuSong: Song?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -595,10 +602,25 @@ private struct QueuePanel: View {
                 ScrollView {
                     VStack(spacing: 6) {
                         ForEach(Array(store.queue.enumerated()), id: \.element.id) { idx, song in
-                            QueueRow(index: idx, song: song, isCurrent: idx == store.currentIndex)
+                            QueueRow(index: idx, song: song, isCurrent: idx == store.currentIndex) { tapped in
+                                menuSong = tapped
+                            }
                         }
                     }
                     .padding(.bottom, 8)
+                }
+                .confirmationDialog("", isPresented: Binding(
+                    get: { menuSong != nil },
+                    set: { if !$0 { menuSong = nil } }
+                ), titleVisibility: .hidden) {
+                    if let s = menuSong {
+                        Button("播放") { store.play(s); menuSong = nil }
+                        if s.id != store.current?.id {
+                            Button("下一首播放") { store.moveToNext(s); menuSong = nil }
+                            Button("删除", role: .destructive) { store.remove(s); menuSong = nil }
+                        }
+                    }
+                    Button("取消", role: .cancel) { menuSong = nil }
                 }
             }
 
@@ -621,6 +643,7 @@ private struct QueueRow: View {
     let index: Int
     let song: Song
     let isCurrent: Bool
+    var onLongPress: (Song) -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -672,26 +695,8 @@ private struct QueueRow: View {
         .contentShape(Rectangle())
         .background(RoundedRectangle(cornerRadius: 8)
             .fill(isCurrent ? Color.white.opacity(0.09) : Color.white.opacity(0.04)))
-        // 长按：播放 / 下一首播放 / 删除
-        .contextMenu {
-            Button {
-                store.play(song)
-            } label: {
-                Label("播放", systemImage: "play.fill")
-            }
-            if !isCurrent {
-                Button {
-                    store.moveToNext(song)
-                } label: {
-                    Label("下一首播放", systemImage: "arrow.up.to.line")
-                }
-                Button(role: .destructive) {
-                    store.remove(song)
-                } label: {
-                    Label("删除", systemImage: "trash")
-                }
-            }
-        }
+        // 长按弹操作菜单（不用系统 contextMenu，免得整行被放大留残影）
+        .onLongPressGesture(minimumDuration: 0.45) { onLongPress(song) }
     }
 }
 
