@@ -328,10 +328,10 @@ struct RecommendView: View {
         .background(KTV.bg)
     }
 
-    private var cardHeight: CGFloat { compact ? 132 : 176 }
+    private var cardHeight: CGFloat { compact ? 158 : 260 }
 
     private func cardWidth(_ vw: CGFloat) -> CGFloat {
-        compact ? max(180, vw - 56) : min(640, vw - 260)
+        compact ? min(max(260, vw - 56), 340) : min(520, vw - 280)
     }
 
     /// 越靠中间越大，越靠两边越小
@@ -425,7 +425,7 @@ struct RecommendView: View {
         } label: {
             Image(systemName: dir < 0 ? "chevron.left" : "chevron.right")
                 .font(.system(size: 14, weight: .bold))
-                .frame(width: 22, height: 124)
+                .frame(width: 22, height: cardHeight - 60)
                 .foregroundColor(.white.opacity(enabled ? 0.7 : 0.2))
         }
         .buttonStyle(.plain)
