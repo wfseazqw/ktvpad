@@ -33,12 +33,22 @@ final class QueueStore: ObservableObject {
     @Published var semitones: Int = 0
     /// 切伴奏时用本机模型真分离（关掉就退回左右声道消音）
     @Published var trueSeparation: Bool = true {
-        didSet { UserDefaults.standard.set(trueSeparation, forKey: "ktv.trueSeparation") }
+        didSet {
+            UserDefaults.standard.set(trueSeparation, forKey: "ktv.trueSeparation")
+            if trueSeparation { prefetchUpcomingSeparations() } else { stopPrefetch() }
+        }
     }
 
     let player = PlayerController()
     private let service = BiliService.shared
     private var playToken = UUID()
+
+    /// 后台预分离的轮次号：换歌 / 手动切伴奏时 +1，旧的那轮立刻作废
+    private var prefetchGeneration = 0
+    /// 同一时间只跑一个预分离任务
+    private var prefetching = false
+    /// 这一轮里分离失败过的歌，先跳过，别在它身上反复重试
+    private var prefetchFailed: Set<String> = []
 
     init() {
         let d = UserDefaults.standard
@@ -103,6 +113,8 @@ final class QueueStore: ObservableObject {
             playNext()
         } else {
             status = "已加入：\(song.title)"
+            // 新歌进来了，“后面三首”可能变了，重新规划一次预分离
+            prefetchUpcomingSeparations()
         }
     }
 
@@ -324,6 +336,8 @@ final class QueueStore: ObservableObject {
 
     /// 本机模型分离：有缓存就秒切；没有就下音轨 + 跑模型，算完从当前位置接上
     private func startTrueSeparation(for song: Song) {
+        // 手动切的优先级最高：先把后台预分离停掉，别让它占着引擎让这首干等
+        stopPrefetch()
         if let file = VocalSeparator.shared.cachedInstrumental(for: song.bvid) {
             player.startSeparation(file: file, at: player.progress)
             status = "已切到伴奏（本机分离）"
@@ -455,11 +469,9 @@ final class QueueStore: ObservableObject {
         let target = currentIndex + 1
         if target >= queue.count {
             if auto {
-                if idlePlayEnabled {
-                    continueWithRecommend()
-                } else {
-                    finishQueue()
-                }
+                // 没有新歌进来就回到第一首接着唱，一直循环；不去搜推荐续歌
+                currentIndex = 0
+                playCurrent()
             } else {
                 status = "已经是最后一首了"
             }
@@ -513,6 +525,57 @@ final class QueueStore: ObservableObject {
         status = "唱完了，再点几首吧"
     }
 
+    /// 手动切伴奏前先让出分离引擎：作废当前那轮预分离，正在算的那首也停掉
+    private func stopPrefetch() {
+        prefetchGeneration += 1
+        VocalSeparator.shared.cancel()
+    }
+
+    /// 后台预分离：把正在唱的这首后面最多三首按顺序先分离成伴奏，轮到它们时秒切。
+    /// 唱下一首时重新算一遍“后面三首”，所以准备进度是随着播放自动往后的。
+    func prefetchUpcomingSeparations() {
+        // 只有“人声分离”模式才需要预分离；设成左右声道消音的话没有可提前算的东西
+        guard trueSeparation else { return }
+        // 手动分离正在跑的时候不插队，等它算完（换歌时会重新规划）
+        guard separatingBvid == nil else { return }
+        guard !queue.isEmpty, currentIndex >= 0, currentIndex < queue.count else { return }
+        guard !prefetching else { return }
+
+        prefetchGeneration += 1
+        let gen = prefetchGeneration
+
+        prefetching = true
+        Task { @MainActor in
+            defer {
+                self.prefetching = false
+                // 这一轮是被换歌 / 手动切伴奏顶掉的，按新状态重新来一轮
+                if self.prefetchGeneration != gen { self.prefetchUpcomingSeparations() }
+            }
+            while self.prefetchGeneration == gen {
+                guard self.trueSeparation,
+                      self.separatingBvid == nil,
+                      self.currentIndex >= 0,
+                      self.currentIndex < self.queue.count else { return }
+                let upcoming = Array(self.queue.dropFirst(self.currentIndex + 1).prefix(3))
+                let pending = upcoming.filter { song in
+                    !self.prefetchFailed.contains(song.bvid)
+                        && VocalSeparator.shared.cachedInstrumental(for: song.bvid) == nil
+                }
+                guard let next = pending.first else { return }
+                do {
+                    _ = try await VocalSeparator.shared.instrumental(for: next.bvid) { _ in }
+                    KTVLog.add("prefetch sep ok \(next.bvid)")
+                } catch {
+                    // 已经换歌 / 已经手动切伴奏，这轮作废，直接退出
+                    if self.prefetchGeneration != gen { return }
+                    KTVLog.add("prefetch sep fail \(next.bvid) \(error.localizedDescription)")
+                    self.prefetchFailed.insert(next.bvid)
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                }
+            }
+        }
+    }
+
     func playCurrent(startAt: Double = 0) {
         guard let song = current else { return }
         if semitones != 0 {
@@ -522,7 +585,7 @@ final class QueueStore: ObservableObject {
         let token = UUID()
         playToken = token
         currentStream = nil
-        VocalSeparator.shared.cancel()
+        stopPrefetch()
         separatingBvid = nil
         status = "正在取《\(song.title)》的播放地址…"
         // 和取地址同时开始预取另一版，别等这首歌起来了才动手
@@ -539,6 +602,8 @@ final class QueueStore: ObservableObject {
                 }
                 LibraryStore.shared.record(song)
                 self.status = ""
+                // 这首歌起来了，后台开始准备后面三首的伴奏
+                self.prefetchUpcomingSeparations()
             } catch {
                 guard self.playToken == token else { return }
                 self.status = error.localizedDescription
