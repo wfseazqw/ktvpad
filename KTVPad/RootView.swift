@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum Tab: String, CaseIterable {
     case recommend = "推荐"
@@ -37,6 +38,16 @@ struct RootView: View {
     @State private var barPanel: BarPanel = .none
     /// 底栏实际高度，用来把小面板摆在它正上方
     @State private var barHeight: CGFloat = 96
+
+    @Environment(\.verticalSizeClass) private var vSize
+
+    // 临时诊断：看键盘弹出时根视图到底被顶了多少、高度有没有变
+    @State private var diagFrame: CGRect = .zero
+    @State private var diagKb: CGFloat = 0
+    /// 键盘弹出时系统把整页顶上去多少，就补回来多少
+    @State private var kbOffset: CGFloat = 0
+    /// 没有键盘时的正常位置，作为“原地不动”的基准
+    @State private var baselineMinY: CGFloat = 0
 
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -189,6 +200,49 @@ struct RootView: View {
         }
         // 弹键盘时整页不要被顶上去：键盘浮在画面上，搜索框原地不动
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        // 临时诊断：测根视图的真实全局位置和键盘高度
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: RootFrameKey.self, value: geo.frame(in: .global))
+            }
+        )
+        .onPreferenceChange(RootFrameKey.self) { r in
+            diagFrame = r
+            if diagKb == 0 {
+                // 键盘不在时记下正常位置（旋转、窗口变化都会自动更新）
+                if r.minY > 0, abs(r.minY - baselineMinY) > 0.5 {
+                    baselineMinY = r.minY
+                    if kbOffset != 0 { kbOffset = 0 }
+                }
+            } else if baselineMinY > 0 {
+                // 键盘在时：如果整页被系统顶走了，就反向补回来，让它原地不动
+                let native = r.minY - kbOffset
+                let want = max(-500, min(500, baselineMinY - native))
+                if abs(want - kbOffset) > 1 {
+                    withAnimation(.easeOut(duration: 0.18)) { kbOffset = want }
+                }
+            }
+        }
+        .offset(y: kbOffset)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+            let screenH = UIScreen.main.bounds.height
+            diagKb = max(0, screenH - end.minY)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            diagKb = 0
+        }
+        .overlay(alignment: .topLeading) {
+            Text("屏\(Int(UIScreen.main.bounds.width))x\(Int(UIScreen.main.bounds.height)) 根y\(Int(diagFrame.minY)) h\(Int(diagFrame.height)) 键\(Int(diagKb)) \(compact ? "窄" : "宽")\(vSize == .compact ? "矮" : "高")")
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundColor(.yellow)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .background(Color.black.opacity(0.7))
+                .padding(.top, 2)
+                .padding(.leading, 2)
+                .allowsHitTesting(false)
+        }
     }
 
     // MARK: - 内容区
@@ -253,6 +307,13 @@ struct RootView: View {
 private struct TopBarHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 61
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+private struct RootFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
         value = nextValue()
     }
 }
