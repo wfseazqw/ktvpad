@@ -245,11 +245,21 @@ struct FeedResultView: View {
 
 // MARK: - 推荐页
 
+private struct BannerCenterKey: PreferenceKey {
+    static var defaultValue: [Int: CGFloat] = [:]
+    static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
+
 struct RecommendView: View {
     var onRun: (String) -> Void
     var onPick: (Song) -> Void
 
     @State private var bannerIndex = 0
+    /// 每张卡片中心在轮播容器里的 x 位置，用来算“中间大、两边小”
+    @State private var centers: [Int: CGFloat] = [:]
+    @State private var carouselWidth: CGFloat = 0
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -278,95 +288,108 @@ struct RecommendView: View {
         .background(KTV.bg)
     }
 
-    @ViewBuilder private func sideCard(_ idx: Int) -> some View {
-        if idx >= 0 && idx < banners.count {
-            ZStack {
-                LinearGradient(colors: banners[idx].3, startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .opacity(0.55)
-                VStack(spacing: 3) {
-                    Text(banners[idx].0)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.white.opacity(0.75))
-                    Text(banners[idx].1)
-                        .font(.system(size: 7))
-                        .foregroundColor(.white.opacity(0.45))
-                        .lineLimit(1)
+    private var cardHeight: CGFloat { compact ? 132 : 176 }
+
+    private func cardWidth(_ vw: CGFloat) -> CGFloat {
+        compact ? max(180, vw - 56) : min(640, vw - 260)
+    }
+
+    /// 越靠中间越大，越靠两边越小
+    private func scaleFor(_ i: Int, viewport: CGFloat) -> CGFloat {
+        guard viewport > 0, let c = centers[i] else { return 1 }
+        let d = min(1, abs(c - viewport / 2) / (viewport / 2))
+        return 1 - 0.22 * d
+    }
+
+    private func nearestIndex() -> Int? {
+        guard carouselWidth > 0, !centers.isEmpty else { return nil }
+        let half = carouselWidth / 2
+        return centers.min(by: { abs($0.value - half) < abs($1.value - half) })?.key
+    }
+
+    /// 顶部板块：横向连续滑动，滑到中间的那张放大、两边的缩小
+    private var carousel: some View {
+        ScrollViewReader { proxy in
+            VStack(spacing: 8) {
+                GeometryReader { geo in
+                    let vw = geo.size.width
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(banners.indices, id: \.self) { i in
+                                BannerCard(title: banners[i].0,
+                                           subtitle: banners[i].1,
+                                           colors: banners[i].3) { onRun(banners[i].2) }
+                                    .frame(width: cardWidth(vw), height: cardHeight)
+                                    .scaleEffect(scaleFor(i, viewport: vw))
+                                    .background(
+                                        GeometryReader { g in
+                                            Color.clear.preference(
+                                                key: BannerCenterKey.self,
+                                                value: [i: g.frame(in: .named("carouselSpace")).midX]
+                                            )
+                                        }
+                                    )
+                                    .id(i)
+                            }
+                        }
+                        .padding(.horizontal, max(0, (vw - cardWidth(vw)) / 2))
+                        .padding(.vertical, 6)
+                    }
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 10)
+                            .onEnded { _ in
+                                guard let near = nearestIndex() else { return }
+                                if near != bannerIndex { bannerIndex = near }
+                                withAnimation(.easeOut(duration: 0.32)) {
+                                    proxy.scrollTo(near, anchor: .center)
+                                }
+                            }
+                    )
+                    .onAppear { carouselWidth = vw }
+                    .onChange(of: vw) { newValue in carouselWidth = newValue }
+                    .overlay(alignment: .leading) {
+                        if !compact { arrow(-1, proxy) }
+                    }
+                    .overlay(alignment: .trailing) {
+                        if !compact { arrow(1, proxy) }
+                    }
                 }
-                .padding(8)
+                .frame(height: cardHeight + 12)
+
+                HStack(spacing: 6) {
+                    ForEach(banners.indices, id: \.self) { i in
+                        Capsule()
+                            .fill(i == bannerIndex ? KTV.accentFlat : Color.white.opacity(0.18))
+                            .frame(width: i == bannerIndex ? 18 : 6, height: 3)
+                            .onTapGesture {
+                                bannerIndex = i
+                                withAnimation(.easeOut(duration: 0.32)) { proxy.scrollTo(i, anchor: .center) }
+                            }
+                    }
+                }
             }
-            .frame(width: 132, height: 124)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .onTapGesture { bannerIndex = idx }
-        } else {
-            Color.clear.frame(width: 132, height: 124)
+        }
+        .coordinateSpace(name: "carouselSpace")
+        .onPreferenceChange(BannerCenterKey.self) { value in
+            centers = value
+            if let near = nearestIndex(), near != bannerIndex { bannerIndex = near }
         }
     }
 
-    private var carousel: some View {
-        VStack(spacing: 8) {
-            if compact {
-                BannerCard(title: banners[bannerIndex].0,
-                           subtitle: banners[bannerIndex].1,
-                           colors: banners[bannerIndex].3) { onRun(banners[bannerIndex].2) }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 132)
-                    .padding(.horizontal, 12)
-                    .contentShape(Rectangle())
-                    .onTapGesture { bannerIndex = (bannerIndex + 1) % banners.count }
-            } else {
-                HStack(spacing: 10) {
-                    Button { if bannerIndex > 0 { bannerIndex -= 1 } } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 14, weight: .bold))
-                            .frame(width: 22, height: 124)
-                            .foregroundColor(.white.opacity(bannerIndex > 0 ? 0.7 : 0.2))
-                    }
-                    .buttonStyle(.plain)
-
-                    sideCard(bannerIndex - 1)
-
-                    BannerCard(title: banners[bannerIndex].0,
-                               subtitle: banners[bannerIndex].1,
-                               colors: banners[bannerIndex].3) { onRun(banners[bannerIndex].2) }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 176)
-
-                    sideCard(bannerIndex + 1)
-
-                    Button { if bannerIndex < banners.count - 1 { bannerIndex += 1 } } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 14, weight: .bold))
-                            .frame(width: 22, height: 124)
-                            .foregroundColor(.white.opacity(bannerIndex < banners.count - 1 ? 0.7 : 0.2))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 16)
-            }
-
-            HStack(spacing: 6) {
-                ForEach(banners.indices, id: \.self) { i in
-                    Capsule()
-                        .fill(i == bannerIndex ? KTV.accentFlat : Color.white.opacity(0.18))
-                        .frame(width: i == bannerIndex ? 18 : 6, height: 3)
-                        .onTapGesture { bannerIndex = i }
-                }
-            }
+    private func arrow(_ dir: Int, _ proxy: ScrollViewProxy) -> some View {
+        let enabled = dir < 0 ? bannerIndex > 0 : bannerIndex < banners.count - 1
+        return Button {
+            let target = min(max(bannerIndex + dir, 0), banners.count - 1)
+            bannerIndex = target
+            withAnimation(.easeOut(duration: 0.32)) { proxy.scrollTo(target, anchor: .center) }
+        } label: {
+            Image(systemName: dir < 0 ? "chevron.left" : "chevron.right")
+                .font(.system(size: 14, weight: .bold))
+                .frame(width: 22, height: 124)
+                .foregroundColor(.white.opacity(enabled ? 0.7 : 0.2))
         }
-        // 顶部这套板块可以左右滑：往左滑到下一个，往右滑回上一个
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 24)
-                .onEnded { value in
-                    let dx = value.translation.width
-                    let dy = value.translation.height
-                    guard abs(dx) > 36, abs(dx) > abs(dy) else { return }
-                    if dx < 0 {
-                        if bannerIndex < banners.count - 1 { bannerIndex += 1 }
-                    } else {
-                        if bannerIndex > 0 { bannerIndex -= 1 }
-                    }
-                }
-        )
+        .buttonStyle(.plain)
+        .padding(.horizontal, 4)
     }
 }
 
