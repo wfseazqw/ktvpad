@@ -35,8 +35,8 @@ targets:
       properties:
         CFBundleDisplayName: 随心K
         CFBundleName: KTVPad
-        CFBundleShortVersionString: "1.11.13"
-        CFBundleVersion: "52"
+        CFBundleShortVersionString: "1.12.0"
+        CFBundleVersion: "53"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIViewControllerBasedStatusBarAppearance: false
@@ -49,6 +49,12 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UIApplicationSupportsIndirectInputEvents: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default Configuration
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).KTVSceneDelegate
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
         NSPhotoLibraryUsageDescription: 用于选择封面图片（暂未使用）
