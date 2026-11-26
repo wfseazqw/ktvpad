@@ -46,6 +46,8 @@ struct RootView: View {
     /// 启动时量一次安全区，之后固定不动（键盘不再影响排版）
     @State private var fixedTop: CGFloat = 20
     @State private var fixedBottom: CGFloat = 0
+    /// 整页的宽高也量一次固定下来（只在没键盘、转屏、正常激活时刷新）
+    @State private var pageSize: CGSize = UIScreen.main.bounds.size
 
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -59,6 +61,9 @@ struct RootView: View {
         guard let insets = win?.safeAreaInsets else { return }
         fixedTop = insets.top
         fixedBottom = insets.bottom
+        if let b = win?.bounds.size, b.width > 0, b.height > 0, b != pageSize {
+            pageSize = b
+        }
     }
 
     var body: some View {
@@ -222,9 +227,14 @@ struct RootView: View {
         .padding(.bottom, fixedBottom)
         .ignoresSafeArea()
         .background(KTV.bg)
+        // 页面尺寸和位置都按“整屏”写死：宽高用窗口自己的尺寸，位置把整页的左上角钉在屏幕左上角。
+        // 键盘再怎么改变系统给的高度，这一页的尺寸和锚点都不变
+        .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
+        .position(x: pageSize.width / 2, y: pageSize.height / 2)
         .onAppear {
             refreshInsets()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { refreshInsets() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { refreshInsets() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { refreshInsets() }
