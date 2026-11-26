@@ -44,6 +44,8 @@ final class PlayerController: ObservableObject {
     private var preparingPitch = false
     /// 变调时画面等声音准备好再开
     private var autoStartPending = false
+    /// 被别的 App 打断前是不是在放（回来要接着放）
+    private var wasPlayingBeforeInterrupt = false
 
     /// 换源预加载
     private var swapToken = UUID()
@@ -100,6 +102,47 @@ final class PlayerController: ObservableObject {
             guard let self = self else { return }
             let err = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             self.failure = err?.localizedDescription ?? "播放中断"
+        })
+
+        // 别的 App 抢占音频（来电、别家播放器出声）：被打断就停，回来重新激活会话接着放，
+        // 否则会话一直是失效的，回来以后没声音，音量/静音按了也不灵
+        observers.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            guard let self = self,
+                  let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            if type == .began {
+                self.wasPlayingBeforeInterrupt = self.isPlaying
+                self.pause()
+                KTVLog.add("audio: 被别的 App 打断，暂停")
+            } else {
+                try? AVAudioSession.sharedInstance().setActive(true)
+                self.applyVolume()
+                let resume = self.wasPlayingBeforeInterrupt
+                self.wasPlayingBeforeInterrupt = false
+                if resume, self.player.currentItem != nil { self.toggle() }
+                KTVLog.add("audio: 打断结束，恢复=\(resume)")
+            }
+        })
+
+        // 插拔耳机/换输出设备：换完之后重新激活会话，免得没声音
+        observers.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            guard let self = self,
+                  let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
+            if reason == .oldDeviceUnavailable {
+                if self.isPlaying { self.pause() }
+            } else {
+                try? AVAudioSession.sharedInstance().setActive(true)
+                self.applyVolume()
+            }
         })
 
         pitchAudio.onReady = { [weak self] in
@@ -272,7 +315,7 @@ final class PlayerController: ObservableObject {
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 5
         player.replaceCurrentItem(with: item)
-        player.volume = Float(volume)
+        player.volume = Float(isMuted ? 0 : volume)
         player.isMuted = isMuted || semitones != 0
 
         if semitones != 0 {
@@ -333,7 +376,7 @@ final class PlayerController: ObservableObject {
         preloadObs = nil
         preloadItem = nil
         player.replaceCurrentItem(with: item)
-        player.volume = Float(volume)
+        player.volume = Float(isMuted ? 0 : volume)
         player.isMuted = isMuted || semitones != 0
         if pendingCut {
             pendingCut = false
@@ -466,9 +509,15 @@ final class PlayerController: ObservableObject {
 
     func setVolume(_ v: Double) {
         volume = min(1, max(0, v))
-        player.volume = Float(volume)
+        applyVolume()
+    }
+
+    /// 所有出声的链路一起给增益：静音时直接置 0，不靠 AVPlayer.isMuted 一个开关
+    private func applyVolume() {
+        let g = Float(isMuted ? 0 : volume)
+        player.volume = g
+        sepPlayer.volume = g
         pitchAudio.volume = isMuted ? 0 : volume
-        sepPlayer.volume = Float(isMuted ? 0 : volume)
     }
 
     func volumeUp() { setVolume(volume + 0.1) }
@@ -515,8 +564,8 @@ final class PlayerController: ObservableObject {
     func toggleMute() {
         isMuted.toggle()
         player.isMuted = isMuted || semitones != 0 || sepMode
-        pitchAudio.volume = isMuted ? 0 : volume
-        sepPlayer.volume = Float(isMuted ? 0 : volume)
+        applyVolume()
+        KTVLog.add("player: 静音=\(isMuted) vol=\(player.volume) sep=\(sepPlayer.volume) pitch=\(pitchAudio.volume)")
     }
 
     func stop() {
