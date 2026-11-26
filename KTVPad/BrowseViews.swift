@@ -636,43 +636,49 @@ struct RankBlock: View {
         }
     }
 
-    /// 手机上：封面当横幅图，榜名和副标题放到图下面，一眼能认出是哪一榜
+    /// 手机上：榜名直接压在封面图上，图外面不再额外占一行
     private var compactBody: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .topLeading) {
+            ZStack(alignment: .bottomLeading) {
                 Color.clear
                 Image(cover)
                     .resizable()
                     .scaledToFill()
-                LinearGradient(colors: [Color.black.opacity(0.10), Color.black.opacity(0.55)],
-                               startPoint: .top, endPoint: .bottom)
-                Text("日榜")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(KTV.accentFlat))
-                    .padding(8)
+                LinearGradient(colors: [Color.black.opacity(0.82), Color.black.opacity(0.18), Color.black.opacity(0.02)],
+                               startPoint: .bottom, endPoint: .top)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .center, spacing: 6) {
+                        Text(title)
+                            .font(.system(size: 17, weight: .heavy))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Text("日榜")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(KTV.accentFlat))
+                    }
+                    Text(subtitle)
+                        .font(.system(size: 8, weight: .semibold))
+                        .kerning(1)
+                        .foregroundColor(.white.opacity(0.85))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 9)
             }
-            .frame(height: 92)
+            .frame(height: 96)
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title)
-                    .font(.system(size: 16, weight: .heavy))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                Text(subtitle)
-                    .font(.system(size: 8, weight: .semibold))
-                    .kerning(1)
-                    .foregroundColor(KTV.dim)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
+            .overlay(alignment: .topTrailing) {
                 if !feed.songs.isEmpty {
                     PlayAllButton(count: feed.songs.count, compact: true) {
                         store.playAll(feed.songs)
                     }
+                    .padding(8)
                 }
             }
 
@@ -709,51 +715,53 @@ struct RankBlock: View {
         }
     }
 
-    /// 参考阿蛮的榜单块：左边一条宽封面图，右边榜名 + 4 列 × 3 行共 9 首
+    /// 参考阿蛮的榜单块：左边一条宽封面，榜名压在图里，右边 4 列 × 3 行共 9 首
     private var wideBody: some View {
         HStack(alignment: .top, spacing: 14) {
-            ZStack(alignment: .topLeading) {
+            ZStack(alignment: .bottomLeading) {
                 Color.clear
                 Image(cover)
                     .resizable()
                     .scaledToFill()
-                LinearGradient(colors: [Color.black.opacity(0.10), Color.black.opacity(0.45)],
-                               startPoint: .top, endPoint: .bottom)
-                Text("日榜")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(KTV.accentFlat))
-                    .padding(9)
+                LinearGradient(colors: [Color.black.opacity(0.80), Color.black.opacity(0.22), Color.black.opacity(0.02)],
+                               startPoint: .bottom, endPoint: .top)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .center, spacing: 6) {
+                        Text(title)
+                            .font(.system(size: 20, weight: .heavy))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text("日榜")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 3).fill(KTV.accentFlat))
+                    }
+                    Text(subtitle)
+                        .font(.system(size: 8, weight: .semibold))
+                        .kerning(1.2)
+                        .foregroundColor(.white.opacity(0.85))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 9)
             }
             .frame(width: 240, height: 150)
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(alignment: .topTrailing) {
+                if !feed.songs.isEmpty {
+                    PlayAllButton(count: feed.songs.count, compact: true) {
+                        store.playAll(feed.songs)
+                    }
+                    .padding(8)
+                }
+            }
 
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(title)
-                        .font(.system(size: 17, weight: .heavy))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(subtitle)
-                        .font(.system(size: 9, weight: .semibold))
-                        .kerning(1)
-                        .foregroundColor(KTV.dim)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Spacer(minLength: 6)
-                    if !feed.songs.isEmpty {
-                        Text("\(feed.songs.count) 首")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.3))
-                        PlayAllButton(count: feed.songs.count, compact: true) {
-                            store.playAll(feed.songs)
-                        }
-                    }
-                }
-
                 if feed.songs.isEmpty {
                     Text(feed.isLoading ? "「\(title)」加载中…" : "「\(title)」" + (feed.errorText ?? "暂无数据"))
                         .font(.system(size: 13))
