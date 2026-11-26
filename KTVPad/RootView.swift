@@ -225,12 +225,12 @@ struct RootView: View {
         // 整页原地不动，键盘只是浮在上面
         .padding(.top, fixedTop)
         .padding(.bottom, fixedBottom)
-        .ignoresSafeArea()
         .background(KTV.bg)
-        // 页面尺寸和位置都按“整屏”写死：宽高用窗口自己的尺寸，位置把整页的左上角钉在屏幕左上角。
-        // 键盘再怎么改变系统给的高度，这一页的尺寸和锚点都不变
+        // 尺寸写死成整屏，再按“左上角对齐”钉到屏幕左上角：
+        // 不交给系统的居中/压缩逻辑，整页既不会被顶走，也不会在下边多出一截
         .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
-        .position(x: pageSize.width / 2, y: pageSize.height / 2)
+        .ignoresSafeArea()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
             refreshInsets()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { refreshInsets() }
