@@ -76,11 +76,12 @@ enum VocalTap {
             process: vocalTapProcess
         )
 
-        var tap: Unmanaged<MTAudioProcessingTap>?
+        // iOS 26 SDK 起这个出参的类型变成了 MTAudioProcessingTap?（不再是 Unmanaged 包装）
+        var tap: MTAudioProcessingTap?
         let flags: MTAudioProcessingTapCreationFlags = 1 << 1 // postEffects
         let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, flags, &tap)
         guard status == noErr else { return nil }
-        return tap?.takeRetainedValue()
+        return tap
     }
 
     /// 逐帧算：中置分量（人声）被抵消，低频用单声道低通补回来
