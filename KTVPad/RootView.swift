@@ -669,8 +669,29 @@ private struct QueueRow: View {
         }
         .padding(.vertical, 7)
         .padding(.horizontal, 9)
+        .contentShape(Rectangle())
         .background(RoundedRectangle(cornerRadius: 8)
             .fill(isCurrent ? Color.white.opacity(0.09) : Color.white.opacity(0.04)))
+        // 长按：播放 / 下一首播放 / 删除
+        .contextMenu {
+            Button {
+                store.play(song)
+            } label: {
+                Label("播放", systemImage: "play.fill")
+            }
+            if !isCurrent {
+                Button {
+                    store.moveToNext(song)
+                } label: {
+                    Label("下一首播放", systemImage: "arrow.up.to.line")
+                }
+                Button(role: .destructive) {
+                    store.remove(song)
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+            }
+        }
     }
 }
 

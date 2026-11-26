@@ -145,6 +145,12 @@ struct SettingsView: View {
                 radios(["伴奏", "原唱", "不限"], selected: store.defaultSourceType) { store.defaultSourceType = $0 }
             }
 
+            row("打开 App 自动播放", detail: "开着：进来就从已点列表第一首接着唱") {
+                Toggle("", isOn: $store.autoPlayOnLaunch)
+                    .labelsHidden()
+                    .toggleStyle(SwitchToggleStyle(tint: KTV.accentFlat))
+            }
+
             row("真分离伴奏（默认）", detail: "切伴奏面板里的默认选项：开着用人声分离，关掉用人声消除") {
                 Toggle("", isOn: $store.trueSeparation)
                     .labelsHidden()

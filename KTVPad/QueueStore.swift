@@ -11,6 +11,10 @@ final class QueueStore: ObservableObject {
     @Published var autoFullscreenSeconds: Int = 30 {
         didSet { UserDefaults.standard.set(autoFullscreenSeconds, forKey: "autoFullscreenSeconds") }
     }
+    /// 打开 App 时自动接着唱已点列表
+    @Published var autoPlayOnLaunch: Bool = true {
+        didSet { UserDefaults.standard.set(autoPlayOnLaunch, forKey: "autoPlayOnLaunch") }
+    }
     @Published var promptEnabled: Bool = true {
         didSet { UserDefaults.standard.set(promptEnabled, forKey: "promptEnabled") }
     }
@@ -75,14 +79,22 @@ final class QueueStore: ObservableObject {
             pairedBvid = m
         }
         player.setVolume(startVolume)
+        if d.object(forKey: "autoPlayOnLaunch") != nil {
+            autoPlayOnLaunch = d.bool(forKey: "autoPlayOnLaunch")
+        }
         // 上次退出的已点列表接着用，除非用户自己清空
         if let data = d.data(forKey: "ktv.queue"),
            let songs = try? JSONDecoder().decode([Song].self, from: data),
            !songs.isEmpty {
             queue = songs
-            // 回来后先不自动开唱，等用户点「下一首」或再点一首歌
             currentIndex = -1
-            status = "已恢复上次的已点列表：\(songs.count) 首"
+            if autoPlayOnLaunch {
+                // 开着“自动播放”：进来就从第一首接着唱
+                playNext()
+            } else {
+                // 关着：列表恢复、先不开唱，等用户点「下一首」或长按选「播放」
+                status = "已恢复上次的已点列表：\(songs.count) 首"
+            }
         }
         // 之后列表一有变化就存起来
         queueSaver = $queue.sink { [weak self] songs in
@@ -191,6 +203,13 @@ final class QueueStore: ObservableObject {
         let idx = min(currentIndex + 1, queue.count)
         queue.insert(unique(song), at: idx)
         status = "顶歌：\(song.title) 排到下一首"
+    }
+
+    /// 直接从已点列表里的这一首开唱（长按菜单里的「播放」）
+    func play(_ song: Song) {
+        guard let idx = queue.firstIndex(where: { $0.id == song.id }) else { return }
+        currentIndex = idx
+        playCurrent()
     }
 
     /// 把已点列表里的某首挪到“下一首”
