@@ -5,6 +5,11 @@ import Combine
 final class PlayerController: ObservableObject {
     let player = AVPlayer()
     private let pitchAudio = PitchAudioEngine()
+    /// 分离出来的伴奏单独一路：本地 wav 用 AVPlayer 放，
+    /// 不塞进 AVAudioEngine，避免音频引擎那条链路上出异常直接把 App 带走
+    private let sepPlayer = AVPlayer()
+    private var sepUsesPlayer = false
+    private var sepURL: URL?
     private let service = BiliService.shared
 
     @Published var isPlaying = false
@@ -55,6 +60,8 @@ final class PlayerController: ObservableObject {
     init() {
         player.actionAtItemEnd = .pause
         player.allowsExternalPlayback = false
+        sepPlayer.actionAtItemEnd = .pause
+        sepPlayer.allowsExternalPlayback = false
 
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
@@ -64,6 +71,14 @@ final class PlayerController: ObservableObject {
             if time.seconds.isFinite { self.progress = max(0, time.seconds) }
             if let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 {
                 self.duration = d
+            }
+            // 伴奏单走一路 AVPlayer 时对一下时间，差得多了拉回来，免得越走越偏
+            if self.sepMode, self.sepUsesPlayer, self.isPlaying {
+                let sub = self.sepPlayer.currentTime().seconds
+                if sub.isFinite, abs(sub - time.seconds) > 0.35 {
+                    self.sepPlayer.seek(to: CMTime(seconds: time.seconds, preferredTimescale: 600),
+                                        toleranceBefore: .zero, toleranceAfter: .zero)
+                }
             }
             if let item = self.player.currentItem, item.status == .failed, !self.failureReported {
                 self.failureReported = true
@@ -76,6 +91,7 @@ final class PlayerController: ObservableObject {
         observers.append(NotificationCenter.default.addObserver(forName: endName, object: nil, queue: .main) { [weak self] _ in
             guard let self = self else { return }
             self.isPlaying = false
+            if self.sepUsesPlayer { self.sepPlayer.pause() }
             self.onFinish?()
         })
 
@@ -178,13 +194,44 @@ final class PlayerController: ObservableObject {
         guard player.currentItem != nil else { return }
         KTVLog.add("player: 开始播分离伴奏 \(file.lastPathComponent) @\(Int(max(0, seconds)))s")
         sepMode = true
-        player.isMuted = true
+        sepURL = file
         pitchAudio.vocalCut = false
-        pitchAudio.volume = isMuted ? 0 : volume
-        player.pause()
-        isPlaying = false
-        autoStartPending = true
-        pitchAudio.startLocalFile(at: max(0, seconds), semitones: semitones, file: file)
+        player.isMuted = true
+
+        if semitones == 0 {
+            // 原调：伴奏交给独立 AVPlayer，完全不碰音频引擎
+            player.pause()
+            startSepPlayer(at: max(0, seconds))
+            player.play()
+            isPlaying = true
+            autoStartPending = false
+        } else {
+            // 正在变调才用音频引擎这条（它本来就负责改音高）
+            player.pause()
+            isPlaying = false
+            autoStartPending = true
+            pitchAudio.volume = isMuted ? 0 : volume
+            pitchAudio.startLocalFile(at: max(0, seconds), semitones: semitones, file: file)
+        }
+    }
+
+    /// 伴奏单走一路 AVPlayer（本地 wav）
+    private func startSepPlayer(at seconds: Double) {
+        guard let file = sepURL else { return }
+        sepUsesPlayer = true
+        sepPlayer.replaceCurrentItem(with: AVPlayerItem(url: file))
+        sepPlayer.volume = Float(isMuted ? 0 : volume)
+        sepPlayer.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600),
+                       toleranceBefore: .zero, toleranceAfter: .zero)
+        sepPlayer.play()
+        KTVLog.add("player: 伴奏走 AVPlayer @\(Int(max(0, seconds)))s")
+    }
+
+    private func stopSepPlayer() {
+        sepUsesPlayer = false
+        sepPlayer.pause()
+        sepPlayer.replaceCurrentItem(with: nil)
+        sepURL = nil
     }
 
     /// 还回原唱：停掉伴奏那一路，原唱声音直接接上（画面一直在走，位置是齐的）
@@ -192,6 +239,7 @@ final class PlayerController: ObservableObject {
         guard sepMode else { return }
         KTVLog.add("player: 停分离伴奏")
         sepMode = false
+        stopSepPlayer()
         pitchAudio.stop()
         player.isMuted = isMuted || semitones != 0
         autoStartPending = false
@@ -206,6 +254,7 @@ final class PlayerController: ObservableObject {
         cancelSwap()
         resetVocalCut()
         sepMode = false
+        stopSepPlayer()
         failure = nil
         failureReported = false
         progress = 0
@@ -244,6 +293,7 @@ final class PlayerController: ObservableObject {
         pendingCut = vocalCut
         resetVocalCut()
         sepMode = false
+        stopSepPlayer()
         let token = UUID()
         swapToken = token
         failure = nil
@@ -322,9 +372,26 @@ final class PlayerController: ObservableObject {
             return
         }
 
-        // 正在放分离出来的伴奏：这一路本来就在出声，改音高直接生效，不用停
+        // 正在放分离出来的伴奏
         if sepMode {
-            pitchAudio.setPitch(v)
+            guard let file = sepURL else { return }
+            if v == 0 {
+                // 回到原调：能走 AVPlayer 就走 AVPlayer
+                if !sepUsesPlayer {
+                    pitchAudio.stop()
+                    startSepPlayer(at: preciseTime)
+                }
+                return
+            }
+            if sepUsesPlayer {
+                // 要变调：先从 AVPlayer 切到音频引擎这条
+                sepPlayer.pause()
+                sepUsesPlayer = false
+                pitchAudio.volume = isMuted ? 0 : volume
+                pitchAudio.startLocalFile(at: preciseTime, semitones: v, file: file)
+            } else {
+                pitchAudio.setPitch(v)
+            }
             return
         }
 
@@ -401,6 +468,7 @@ final class PlayerController: ObservableObject {
         volume = min(1, max(0, v))
         player.volume = Float(volume)
         pitchAudio.volume = isMuted ? 0 : volume
+        sepPlayer.volume = Float(isMuted ? 0 : volume)
     }
 
     func volumeUp() { setVolume(volume + 0.1) }
@@ -410,17 +478,23 @@ final class PlayerController: ObservableObject {
         if isPlaying {
             player.pause()
             pitchAudio.pause()
+            if sepUsesPlayer { sepPlayer.pause() }
             isPlaying = false
         } else if player.currentItem != nil {
             player.play()
             isPlaying = true
-            if semitones != 0 || sepMode { pitchAudio.resume() }
+            if sepUsesPlayer {
+                sepPlayer.play()
+            } else if semitones != 0 || sepMode {
+                pitchAudio.resume()
+            }
         }
     }
 
     func pause() {
         player.pause()
         pitchAudio.pause()
+        if sepUsesPlayer { sepPlayer.pause() }
         isPlaying = false
     }
 
@@ -428,7 +502,12 @@ final class PlayerController: ObservableObject {
     func restart() {
         guard player.currentItem != nil else { return }
         player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
-        if semitones != 0 || sepMode { pitchAudio.seek(to: 0, playing: true) }
+        if sepUsesPlayer {
+            sepPlayer.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+            sepPlayer.play()
+        } else if semitones != 0 || sepMode {
+            pitchAudio.seek(to: 0, playing: true)
+        }
         player.play()
         isPlaying = true
     }
@@ -437,12 +516,14 @@ final class PlayerController: ObservableObject {
         isMuted.toggle()
         player.isMuted = isMuted || semitones != 0 || sepMode
         pitchAudio.volume = isMuted ? 0 : volume
+        sepPlayer.volume = Float(isMuted ? 0 : volume)
     }
 
     func stop() {
         cancelSwap()
         resetVocalCut()
         sepMode = false
+        stopSepPlayer()
         player.pause()
         player.replaceCurrentItem(with: nil)
         pitchAudio.stop()
@@ -460,7 +541,9 @@ final class PlayerController: ObservableObject {
         guard seconds.isFinite else { return }
         let t = CMTime(seconds: seconds, preferredTimescale: 600)
         player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero)
-        if (semitones != 0 || sepMode), pitchFile != nil || sepMode {
+        if sepUsesPlayer {
+            sepPlayer.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero)
+        } else if semitones != 0 || sepMode {
             pitchAudio.seek(to: seconds, playing: isPlaying)
         }
     }
