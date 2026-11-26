@@ -12,12 +12,14 @@ struct PlayerFullScreenView: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            Color.black.ignoresSafeArea()
 
             PlayerLayerView(player: player)
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
 
+            // 顶部文字按安全区排，竖屏时不会被灵动岛 / 状态栏盖住
             VStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("正在播放：\(song.title)")
@@ -31,17 +33,17 @@ struct PlayerFullScreenView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 18)
-                .padding(.top, 16)
+                .padding(.top, 8)
                 .padding(.bottom, 26)
                 .background(
                     LinearGradient(gradient: Gradient(colors: [Color.black.opacity(0.5), Color.clear]),
                                    startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea(edges: .top)
                 )
 
                 Spacer()
             }
         }
-        .ignoresSafeArea()
         .contentShape(Rectangle())
         .onTapGesture { onExit() }
     }

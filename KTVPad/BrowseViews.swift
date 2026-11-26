@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - 配色
 
@@ -104,12 +105,7 @@ struct SongGrid: View {
     }
 }
 
-/// 单行文字：宽度放得下就静止，放不下就在框里左右来回滚动（不截断、不撑宽布局）
-private struct MarqueeWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
+/// 单行文字：宽度放得下就静止，真放不下才在框里左右来回滚动（不截断、不撑宽布局）
 struct MarqueeText: View {
     let text: String
     var size: CGFloat
@@ -117,8 +113,24 @@ struct MarqueeText: View {
     var color: Color = .white
     var gap: CGFloat = 28
 
-    @State private var textWidth: CGFloat = 0
     @State private var running = false
+
+    private var uiWeight: UIFont.Weight {
+        if weight == .black { return .black }
+        if weight == .heavy { return .heavy }
+        if weight == .bold { return .bold }
+        if weight == .semibold { return .semibold }
+        if weight == .medium { return .medium }
+        if weight == .light { return .light }
+        if weight == .thin { return .thin }
+        return .regular
+    }
+
+    /// 直接用 UIKit 字体量文字真实宽度，不靠逐帧布局测量——横屏明明放得下却误判成溢出就是这么来的
+    private var measuredWidth: CGFloat {
+        let f = UIFont.systemFont(ofSize: size, weight: uiWeight)
+        return (text as NSString).size(withAttributes: [.font: f]).width
+    }
 
     private var label: some View {
         Text(text)
@@ -126,34 +138,30 @@ struct MarqueeText: View {
             .foregroundColor(color)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .background(
-                GeometryReader { g in
-                    Color.clear.preference(key: MarqueeWidthKey.self, value: g.size.width)
-                }
-            )
     }
 
     var body: some View {
         GeometryReader { geo in
-            let over = textWidth > geo.size.width + 0.5
+            let avail = geo.size.width
+            let w = measuredWidth
+            let over = avail > 2 && w > avail + 2
             HStack(spacing: gap) {
                 label
                 if over { label }
             }
             .fixedSize(horizontal: true, vertical: false)
-            .offset(x: (over && running) ? -(textWidth + gap) : 0)
-            .animation(over ? .linear(duration: Double((textWidth + gap) / 26)).repeatForever(autoreverses: true)
+            .offset(x: (over && running) ? -(w + gap) : 0)
+            .animation(over ? .linear(duration: Double((w + gap) / 26)).repeatForever(autoreverses: true)
                              : .default,
                        value: running)
             .frame(maxHeight: .infinity, alignment: .leading)
+            .onAppear {
+                guard over else { return }
+                running = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { running = true }
+            }
         }
         .clipped()
-        .onPreferenceChange(MarqueeWidthKey.self) { w in
-            guard w > 0, abs(w - textWidth) > 0.5 else { return }
-            textWidth = w
-            running = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { running = true }
-        }
     }
 }
 
@@ -619,34 +627,45 @@ struct RankBlock: View {
         }
     }
 
+    /// 参考阿蛮的榜单块：左边一条宽封面（榜名 + 小标签 + 英文小字），右边 4 列 × 3 行共 9 首
     private var wideBody: some View {
         HStack(alignment: .top, spacing: 14) {
-            ZStack(alignment: .bottomLeading) {
+            ZStack {
                 Color.clear
                 Image(cover)
                     .resizable()
                     .scaledToFill()
-                LinearGradient(colors: [Color.black.opacity(0.72), Color.black.opacity(0.18)],
-                               startPoint: .bottom, endPoint: .top)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 16, weight: .heavy))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
+                Color.black.opacity(0.30)
+                VStack(spacing: 5) {
+                    HStack(alignment: .center, spacing: 6) {
+                        Text(title)
+                            .font(.system(size: 20, weight: .heavy))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text("TOP")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 3).fill(KTV.accentFlat))
+                    }
                     Text(subtitle)
-                        .font(.system(size: 7, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.7))
+                        .font(.system(size: 8, weight: .semibold))
+                        .kerning(1.2)
+                        .foregroundColor(.white.opacity(0.85))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     if !feed.songs.isEmpty {
                         PlayAllButton(count: feed.songs.count, compact: true) {
                             store.playAll(feed.songs)
                         }
-                        .padding(.top, 5)
+                        .padding(.top, 3)
                     }
                 }
-                .padding(10)
+                .padding(.horizontal, 10)
             }
-            .frame(width: 132, height: 132)
+            .frame(width: 240, height: 150)
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
@@ -654,34 +673,49 @@ struct RankBlock: View {
                 Text(feed.isLoading ? "榜单加载中…" : (feed.errorText ?? "暂无数据"))
                     .font(.system(size: 13))
                     .foregroundColor(KTV.dim)
-                    .frame(maxWidth: .infinity, minHeight: 122)
+                    .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 0) {
+                // 列数跟着可用宽度走：横屏 4 列、竖屏 2–3 列，格子里文字都放得下
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 215), spacing: 14, alignment: .leading)], spacing: 8) {
                     ForEach(Array(feed.songs.prefix(9).enumerated()), id: \.element.id) { idx, song in
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 Text(String(format: "%02d", idx + 1))
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                    .foregroundColor(idx < 3 ? KTV.accentFlat : .white.opacity(0.3))
-                                MarqueeText(text: song.title, size: 12, color: .white.opacity(0.88))
+                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                    .foregroundColor(idx < 3 ? KTV.accentFlat : .white.opacity(0.28))
+                                    .frame(width: 20, alignment: .leading)
+                                MarqueeText(text: song.title, size: 15, color: .white.opacity(0.92))
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 15)
+                                    .frame(height: 19)
                             }
-                            Text(song.author)
-                                .font(.system(size: 10))
-                                .foregroundColor(KTV.dim)
-                                .lineLimit(1)
-                                .padding(.leading, 18)
+                            HStack(spacing: 5) {
+                                Text(song.author)
+                                    .font(.system(size: 11))
+                                    .foregroundColor(KTV.dim)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: 96, alignment: .leading)
+                                Text("｜")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.white.opacity(0.18))
+                                Text(song.duration)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundColor(.white.opacity(0.3))
+                            }
+                            .padding(.leading, 20)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 5)
-                        .padding(.horizontal, 6)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 8)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.02)))
                         .contentShape(Rectangle())
                         .onTapGesture { onPick(song) }
                     }
                 }
             }
         }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.035)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.06), lineWidth: 1))
     }
 }
 
