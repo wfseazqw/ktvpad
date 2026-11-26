@@ -113,8 +113,6 @@ struct MarqueeText: View {
     var color: Color = .white
     var gap: CGFloat = 28
 
-    @State private var running = false
-
     private var uiWeight: UIFont.Weight {
         if weight == .black { return .black }
         if weight == .heavy { return .heavy }
@@ -132,6 +130,33 @@ struct MarqueeText: View {
         return (text as NSString).size(withAttributes: [.font: f]).width
     }
 
+    var body: some View {
+        GeometryReader { geo in
+            let avail = geo.size.width
+            let w = measuredWidth
+            MarqueeRun(text: text, size: size, weight: weight, color: color,
+                       gap: gap, avail: avail, textWidth: w)
+        }
+        .clipped()
+    }
+}
+
+/// 真正跑动画的那一层：容器宽度变了就整条重置，不会留下上一轮的滚动残留
+private struct MarqueeRun: View {
+    let text: String
+    let size: CGFloat
+    let weight: Font.Weight
+    let color: Color
+    let gap: CGFloat
+    let avail: CGFloat
+    let textWidth: CGFloat
+
+    /// 每一轮滚动一个编号，编号对不上就说明是过期的定时器，直接退出
+    @State private var token = 0
+    @State private var shift: CGFloat = 0
+
+    private var over: Bool { avail > 2 && textWidth > avail + 2 }
+
     private var label: some View {
         Text(text)
             .font(.system(size: size, weight: weight))
@@ -141,29 +166,38 @@ struct MarqueeText: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let avail = geo.size.width
-            let w = measuredWidth
-            let over = avail > 2 && w > avail + 2
-            HStack(spacing: gap) {
-                label
-                if over { label }
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .offset(x: (over && running) ? -(w + gap) : 0)
-            .animation(over ? .linear(duration: Double((w + gap) / 26)).repeatForever(autoreverses: true)
-                             : .default,
-                       value: running)
-            .frame(maxHeight: .infinity, alignment: .leading)
-            .onAppear {
-                guard over else { return }
-                running = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { running = true }
+        HStack(spacing: gap) {
+            label
+            if over { label }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .offset(x: shift)
+        .frame(maxHeight: .infinity, alignment: .leading)
+        .onAppear { restart() }
+        .onChange(of: over) { _ in restart() }
+        .onChange(of: avail) { _ in restart() }
+    }
+
+    private func restart() {
+        token += 1
+        let mine = token
+        // 先无动画把位移归零：之前那条 repeatForever 的动画到这里被清掉
+        var none = Transaction()
+        none.disablesAnimations = true
+        withTransaction(none) { shift = 0 }
+
+        guard over else { return }
+        let distance = textWidth + gap
+        let duration = Double(distance) / 26
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard mine == token, over else { return }
+            withAnimation(.linear(duration: duration).repeatForever(autoreverses: true)) {
+                shift = -distance
             }
         }
-        .clipped()
     }
 }
+
 
 /// 带序号的歌曲行（分类页 / 搜索列表用）
 struct SongRow: View {
@@ -438,18 +472,11 @@ struct RecommendView: View {
                         .padding(.horizontal, max(0, (vw - cardWidth(vw)) / 2))
                         .padding(.vertical, 6)
                     }
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 10)
-                            .onEnded { _ in
-                                guard let near = nearestIndex() else { return }
-                                if near != bannerIndex { bannerIndex = near }
-                                withAnimation(.easeOut(duration: 0.32)) {
-                                    proxy.scrollTo(near, anchor: .center)
-                                }
-                            }
-                    )
                     .onAppear { carouselWidth = vw }
-                    .onChange(of: vw) { newValue in carouselWidth = newValue }
+                    .onChange(of: vw) { newValue in
+                        carouselWidth = newValue
+                        centers = [:]
+                    }
                     .overlay(alignment: .leading) {
                         if !compact { arrow(-1, proxy) }
                     }
