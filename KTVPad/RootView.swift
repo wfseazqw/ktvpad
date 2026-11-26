@@ -288,6 +288,9 @@ private struct SideNav: View {
                         Text("KTV 点歌台")
                             .font(.system(size: 10))
                             .foregroundColor(KTV.dim)
+                        Text("帆歌出品")
+                            .font(.system(size: 9))
+                            .foregroundColor(.white.opacity(0.3))
                         menuButton(width: 44, height: 24)
                             .padding(.top, 2)
                     }
@@ -361,6 +364,10 @@ private struct SideNav: View {
                 Text("KTV 点歌台")
                     .font(.system(size: tight ? 7 : 9))
                     .foregroundColor(KTV.dim)
+                    .lineLimit(1)
+                Text("帆歌出品")
+                    .font(.system(size: tight ? 6 : 8))
+                    .foregroundColor(.white.opacity(0.3))
                     .lineLimit(1)
             }
             menuButton(width: 40, height: tight ? 22 : 26)
