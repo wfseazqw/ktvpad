@@ -105,13 +105,12 @@ struct SongGrid: View {
     }
 }
 
-/// 单行文字：宽度放得下就静止，真放不下才在框里左右来回滚动（不截断、不撑宽布局）
+/// 单行文字：放得下就一动不动；放不下就在框里先往左滑露出结尾、再滑回来露出开头，来回摇摆
 struct MarqueeText: View {
     let text: String
     var size: CGFloat
     var weight: Font.Weight = .regular
     var color: Color = .white
-    var gap: CGFloat = 28
 
     private var uiWeight: UIFont.Weight {
         if weight == .black { return .black }
@@ -124,7 +123,7 @@ struct MarqueeText: View {
         return .regular
     }
 
-    /// 直接用 UIKit 字体量文字真实宽度，不靠逐帧布局测量——横屏明明放得下却误判成溢出就是这么来的
+    /// 用 UIKit 字体量文字真实宽度（和 SwiftUI 的 .system 字体一致），不靠逐帧布局测量
     private var measuredWidth: CGFloat {
         let f = UIFont.systemFont(ofSize: size, weight: uiWeight)
         return (text as NSString).size(withAttributes: [.font: f]).width
@@ -132,65 +131,60 @@ struct MarqueeText: View {
 
     var body: some View {
         GeometryReader { geo in
-            let avail = geo.size.width
-            let w = measuredWidth
             MarqueeRun(text: text, size: size, weight: weight, color: color,
-                       gap: gap, avail: avail, textWidth: w)
+                       avail: geo.size.width, textWidth: measuredWidth)
         }
         .clipped()
     }
 }
 
-/// 真正跑动画的那一层：容器宽度变了就整条重置，不会留下上一轮的滚动残留
 private struct MarqueeRun: View {
     let text: String
     let size: CGFloat
     let weight: Font.Weight
     let color: Color
-    let gap: CGFloat
     let avail: CGFloat
     let textWidth: CGFloat
 
-    /// 每一轮滚动一个编号，编号对不上就说明是过期的定时器，直接退出
-    @State private var token = 0
+    /// 宽度不够时还差多少；放得下就是 0
+    private var overflow: CGFloat { max(0, textWidth - avail) }
+    /// 差 4pt 以内当放得下：这点差值肉眼看不出来，不值得滚
+    private var scrolls: Bool { avail > 8 && overflow > 4 }
+
     @State private var shift: CGFloat = 0
+    @State private var token = 0
+    @State private var lastAvail: CGFloat = -1
 
-    private var over: Bool { avail > 2 && textWidth > avail + 2 }
-
-    private var label: some View {
+    var body: some View {
         Text(text)
             .font(.system(size: size, weight: weight))
             .foregroundColor(color)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
+            .offset(x: shift)
+            .frame(maxHeight: .infinity, alignment: .leading)
+            .onAppear { restart() }
+            .onChange(of: avail) { newValue in
+                guard abs(newValue - lastAvail) > 0.5 else { return }
+                restart()
+            }
     }
 
-    var body: some View {
-        HStack(spacing: gap) {
-            label
-            if over { label }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        .offset(x: shift)
-        .frame(maxHeight: .infinity, alignment: .leading)
-        .onAppear { restart() }
-        .onChange(of: over) { _ in restart() }
-        .onChange(of: avail) { _ in restart() }
-    }
-
+    /// 每次都先把位移无动画归零（顺带掐掉上一轮 repeatForever），再按当前宽度决定要不要重新滚
     private func restart() {
         token += 1
         let mine = token
-        // 先无动画把位移归零：之前那条 repeatForever 的动画到这里被清掉
+        lastAvail = avail
+
         var none = Transaction()
         none.disablesAnimations = true
         withTransaction(none) { shift = 0 }
 
-        guard over else { return }
-        let distance = textWidth + gap
+        guard scrolls else { return }
+        let distance = overflow + 6
         let duration = Double(distance) / 26
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            guard mine == token, over else { return }
+            guard mine == token, scrolls else { return }
             withAnimation(.linear(duration: duration).repeatForever(autoreverses: true)) {
                 shift = -distance
             }
@@ -373,13 +367,6 @@ struct FeedResultView: View {
 
 // MARK: - 推荐页
 
-private struct BannerCenterKey: PreferenceKey {
-    static var defaultValue: [Int: CGFloat] = [:]
-    static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith: { $1 })
-    }
-}
-
 private struct BannerItem {
     let title: String
     let subtitle: String
@@ -392,9 +379,8 @@ struct RecommendView: View {
     var onPick: (Song) -> Void
 
     @State private var bannerIndex = 0
-    /// 每张卡片中心在轮播容器里的 x 位置，用来算“中间大、两边小”
-    @State private var centers: [Int: CGFloat] = [:]
-    @State private var carouselWidth: CGFloat = 0
+    /// 手指标尺：拖动时卡片跟着手指实时位移，松手清零
+    @State private var dragX: CGFloat = 0
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -413,12 +399,16 @@ struct RecommendView: View {
 
                 RankBlock(title: "翻升榜", subtitle: "SOARING LIST", cover: "rk_fansheng",
                           keyword: "热门伴奏", onPick: onPick)
-                RankBlock(title: "新歌排行榜", subtitle: "NEW SONG LIST", cover: "rk_xinge",
+                RankBlock(title: "新歌排行榜", subtitle: "NEW SONG LEADERBOARD", cover: "rk_xinge",
                           keyword: "新歌 伴奏", onPick: onPick)
                 RankBlock(title: "热歌榜", subtitle: "HOT SONG LIST", cover: "rk_rege",
-                          keyword: "经典老歌 伴奏", onPick: onPick)
+                          keyword: "热歌 伴奏", onPick: onPick)
                 RankBlock(title: "华语榜", subtitle: "CHINESE LIST", cover: "rk_huayu",
                           keyword: "华语经典 伴奏", onPick: onPick)
+                RankBlock(title: "影视金曲榜", subtitle: "MOVIE THEME SONG LIST", cover: "rk_yingshi",
+                          keyword: "影视金曲 伴奏", onPick: onPick)
+                RankBlock(title: "经典老歌榜", subtitle: "CLASSIC OLD SONGS LIST", cover: "rk_jingdian",
+                          keyword: "经典老歌 伴奏", onPick: onPick)
             }
             .padding(.vertical, 16)
         }
@@ -431,87 +421,83 @@ struct RecommendView: View {
         compact ? min(max(260, vw - 56), 340) : min(520, vw - 280)
     }
 
-    /// 越靠中间越大，越靠两边越小
-    private func scaleFor(_ i: Int, viewport: CGFloat) -> CGFloat {
-        guard viewport > 0, let c = centers[i] else { return 1 }
-        let d = min(1, abs(c - viewport / 2) / (viewport / 2))
+    /// 越靠中间越大，越靠两边越小；position 是“当前停在第几张”（拖动时是小数）
+    private func scaleFor(_ i: Int, position: CGFloat) -> CGFloat {
+        let d = min(1, abs(CGFloat(i) - position) / 1.8)
         return 1 - 0.22 * d
     }
 
-    private func nearestIndex() -> Int? {
-        guard carouselWidth > 0, !centers.isEmpty else { return nil }
-        let half = carouselWidth / 2
-        return centers.min(by: { abs($0.value - half) < abs($1.value - half) })?.key
-    }
-
-    /// 顶部板块：横向连续滑动，滑到中间的那张放大、两边的缩小
+    /// 顶部板块：自己算位移，不用 ScrollView，横屏竖屏都能拖
     private var carousel: some View {
-        ScrollViewReader { proxy in
-            VStack(spacing: 8) {
-                GeometryReader { geo in
-                    let vw = geo.size.width
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(banners.indices, id: \.self) { i in
-                                BannerCard(title: banners[i].title,
-                                           subtitle: banners[i].subtitle,
-                                           image: banners[i].image) { onRun(banners[i].keyword) }
-                                    .frame(width: cardWidth(vw), height: cardHeight)
-                                    .scaleEffect(scaleFor(i, viewport: vw))
-                                    .background(
-                                        GeometryReader { g in
-                                            Color.clear.preference(
-                                                key: BannerCenterKey.self,
-                                                value: [i: g.frame(in: .named("carouselSpace")).midX]
-                                            )
-                                        }
-                                    )
-                                    .id(i)
-                            }
-                        }
-                        .padding(.horizontal, max(0, (vw - cardWidth(vw)) / 2))
-                        .padding(.vertical, 6)
-                    }
-                    .onAppear { carouselWidth = vw }
-                    .onChange(of: vw) { newValue in
-                        carouselWidth = newValue
-                        centers = [:]
-                    }
-                    .overlay(alignment: .leading) {
-                        if !compact { arrow(-1, proxy) }
-                    }
-                    .overlay(alignment: .trailing) {
-                        if !compact { arrow(1, proxy) }
-                    }
-                }
-                .frame(height: cardHeight + 12)
+        VStack(spacing: 8) {
+            GeometryReader { geo in
+                let vw = geo.size.width
+                let cw = cardWidth(vw)
+                let spacing: CGFloat = 12
+                let step = cw + spacing
+                let sideInset = max(0, (vw - cw) / 2)
+                let position = CGFloat(bannerIndex) - dragX / step
 
-                HStack(spacing: 6) {
-                    ForEach(banners.indices, id: \.self) { i in
-                        Capsule()
-                            .fill(i == bannerIndex ? KTV.accentFlat : Color.white.opacity(0.18))
-                            .frame(width: i == bannerIndex ? 18 : 6, height: 3)
-                            .onTapGesture {
-                                bannerIndex = i
-                                withAnimation(.easeOut(duration: 0.32)) { proxy.scrollTo(i, anchor: .center) }
-                            }
+                ZStack(alignment: .leading) {
+                    HStack(spacing: spacing) {
+                        ForEach(banners.indices, id: \.self) { i in
+                            BannerCard(title: banners[i].title,
+                                       subtitle: banners[i].subtitle,
+                                       image: banners[i].image) { onRun(banners[i].keyword) }
+                                .frame(width: cw, height: cardHeight)
+                                .scaleEffect(scaleFor(i, position: position))
+                        }
                     }
+                    .offset(x: sideInset - CGFloat(bannerIndex) * step + dragX)
+                }
+                .frame(width: vw, alignment: .leading)
+                .clipped()
+                .contentShape(Rectangle())
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 12)
+                        .onChanged { v in
+                            guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                            dragX = max(-step * 1.5, min(step * 1.5, v.translation.width))
+                        }
+                        .onEnded { v in
+                            let moved = v.predictedEndTranslation.width
+                            var target = bannerIndex
+                            if moved < -step * 0.3 { target += 1 }
+                            else if moved > step * 0.3 { target -= 1 }
+                            target = min(max(target, 0), banners.count - 1)
+                            dragX = 0
+                            withAnimation(.easeOut(duration: 0.3)) { bannerIndex = target }
+                        }
+                )
+                .overlay(alignment: .leading) {
+                    if !compact { arrow(-1) }
+                }
+                .overlay(alignment: .trailing) {
+                    if !compact { arrow(1) }
+                }
+            }
+            .frame(height: cardHeight + 12)
+
+            HStack(spacing: 6) {
+                ForEach(banners.indices, id: \.self) { i in
+                    Capsule()
+                        .fill(i == bannerIndex ? KTV.accentFlat : Color.white.opacity(0.18))
+                        .frame(width: i == bannerIndex ? 18 : 6, height: 3)
+                        .onTapGesture {
+                            dragX = 0
+                            withAnimation(.easeOut(duration: 0.3)) { bannerIndex = i }
+                        }
                 }
             }
         }
-        .coordinateSpace(name: "carouselSpace")
-        .onPreferenceChange(BannerCenterKey.self) { value in
-            centers = value
-            if let near = nearestIndex(), near != bannerIndex { bannerIndex = near }
-        }
     }
 
-    private func arrow(_ dir: Int, _ proxy: ScrollViewProxy) -> some View {
+    private func arrow(_ dir: Int) -> some View {
         let enabled = dir < 0 ? bannerIndex > 0 : bannerIndex < banners.count - 1
         return Button {
             let target = min(max(bannerIndex + dir, 0), banners.count - 1)
-            bannerIndex = target
-            withAnimation(.easeOut(duration: 0.32)) { proxy.scrollTo(target, anchor: .center) }
+            dragX = 0
+            withAnimation(.easeOut(duration: 0.3)) { bannerIndex = target }
         } label: {
             Image(systemName: dir < 0 ? "chevron.left" : "chevron.right")
                 .font(.system(size: 14, weight: .bold))
@@ -559,6 +545,19 @@ struct BannerCard: View {
     }
 }
 
+/// 榜单块的搜索排队：每 500ms 放行一个，避免 6 个块同时请求被 B 站风控
+enum RankGate {
+    private static var nextSlot = DispatchTime.now()
+
+    static func schedule(_ work: @escaping () -> Void) {
+        let now = DispatchTime.now()
+        let start = max(nextSlot, now)
+        nextSlot = start + .milliseconds(500)
+        let delay = Double(start.uptimeNanoseconds &- now.uptimeNanoseconds) / 1_000_000_000
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+}
+
 struct RankBlock: View {
     let title: String
     let subtitle: String
@@ -582,7 +581,11 @@ struct RankBlock: View {
         }
         .padding(.horizontal, compact ? 12 : 20)
         .onAppear {
-            if !feed.hasRun { feed.run(keyword, type: 2) }
+            guard !feed.hasRun else { return }
+            // 推荐页有 6 个榜单块，一起发请求会被 B 站风控（-412）；排个队，每块间隔 500ms 依次搜
+            RankGate.schedule {
+                if !feed.hasRun { feed.run(keyword, type: 2) }
+            }
         }
     }
 
