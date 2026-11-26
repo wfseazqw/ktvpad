@@ -113,16 +113,20 @@ struct MarqueeText: View {
     var color: Color = .white
 
     var body: some View {
-        if #available(iOS 16.0, *) {
-            // 交给布局系统自己量：放得下就选第一份静态文字，放不下才退回滚动版。
-            // 每次布局都重新挑一次，所以横竖屏一切换就立刻换成对的那一份，不存在“启动时算一次”的旧状态
-            ViewThatFits(in: .horizontal) {
-                staticLabel
+        Group {
+            if #available(iOS 16.0, *) {
+                // 交给布局系统自己量：放得下就选第一份静态文字，放不下才退回滚动版。
+                // 每次布局都重新挑一次，所以横竖屏一切换就立刻换成对的那一份，不存在“启动时算一次”的旧状态
+                ViewThatFits(in: .horizontal) {
+                    staticLabel
+                    ScrollingTitle(text: text, size: size, weight: weight, color: color)
+                }
+            } else {
                 ScrollingTitle(text: text, size: size, weight: weight, color: color)
             }
-        } else {
-            ScrollingTitle(text: text, size: size, weight: weight, color: color)
         }
+        // 不管哪种状态，都从这一行的左边缘开始；不滚时右边留白，绝不居中
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var staticLabel: some View {

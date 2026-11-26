@@ -35,8 +35,8 @@ targets:
       properties:
         CFBundleDisplayName: 随心K
         CFBundleName: KTVPad
-        CFBundleShortVersionString: "1.10.16"
-        CFBundleVersion: "37"
+        CFBundleShortVersionString: "1.10.17"
+        CFBundleVersion: "38"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIViewControllerBasedStatusBarAppearance: false
@@ -52,6 +52,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
         NSPhotoLibraryUsageDescription: 用于选择封面图片（暂未使用）
+
 
 
 
