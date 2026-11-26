@@ -114,40 +114,41 @@ struct SongRow: View {
     private var compact: Bool { hSize == .compact }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: compact ? 8 : 12) {
             Text(String(format: "%02d", index))
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
                 .foregroundColor(.white.opacity(0.35))
-                .frame(width: 24, alignment: .leading)
+                .frame(width: compact ? 20 : 24, alignment: .leading)
 
             Text(song.title)
-                .font(.system(size: 14))
+                .font(.system(size: compact ? 13 : 14))
                 .foregroundColor(.white.opacity(0.92))
                 .lineLimit(1)
+                .layoutPriority(1)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: compact ? 4 : 8)
 
             Text(song.author)
-                .font(.system(size: 12))
+                .font(.system(size: compact ? 10.5 : 12))
                 .foregroundColor(KTV.dim)
                 .lineLimit(1)
-                .frame(maxWidth: compact ? 84 : 150, alignment: .trailing)
+                .frame(maxWidth: compact ? 64 : 150, alignment: .trailing)
 
             Text(song.duration)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: compact ? 10 : 11, design: .monospaced))
                 .foregroundColor(.white.opacity(0.35))
-                .frame(width: 46, alignment: .trailing)
+                .frame(width: compact ? 34 : 46, alignment: .trailing)
 
             Text("点歌")
-                .font(.system(size: 11, weight: .medium))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
+                .font(.system(size: compact ? 10 : 11, weight: .medium))
+                .padding(.horizontal, compact ? 8 : 9)
+                .padding(.vertical, compact ? 4 : 5)
                 .background(KTV.cardHi)
                 .foregroundColor(.white.opacity(0.8))
                 .cornerRadius(6)
         }
-        .padding(.vertical, 11)
-        .padding(.horizontal, 12)
+        .padding(.vertical, compact ? 10 : 11)
+        .padding(.horizontal, compact ? 10 : 12)
         .background(Color.white.opacity(index % 2 == 0 ? 0.045 : 0.02))
         .contentShape(Rectangle())
         .onTapGesture { onPick() }
@@ -483,6 +484,91 @@ struct RankBlock: View {
     private var compact: Bool { hSize == .compact }
 
     var body: some View {
+        Group {
+            if compact {
+                compactBody
+            } else {
+                wideBody
+            }
+        }
+        .padding(.horizontal, compact ? 12 : 20)
+        .onAppear {
+            if !feed.hasRun { feed.run(keyword, type: 2) }
+        }
+    }
+
+    /// 手机上：封面铺满整行当标题栏，下面单栏列表，文字不再挤成两三个字
+    private var compactBody: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .bottomLeading) {
+                Color.clear
+                Image(cover)
+                    .resizable()
+                    .scaledToFill()
+                LinearGradient(colors: [Color.black.opacity(0.78), Color.black.opacity(0.12)],
+                               startPoint: .bottom, endPoint: .top)
+                HStack(alignment: .bottom, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                            .font(.system(size: 15, weight: .heavy))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 7, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.75))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    if !feed.songs.isEmpty {
+                        PlayAllButton(count: feed.songs.count, compact: true) {
+                            store.playAll(feed.songs)
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
+            }
+            .frame(height: 82)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            if feed.songs.isEmpty {
+                Text(feed.isLoading ? "榜单加载中…" : (feed.errorText ?? "暂无数据"))
+                    .font(.system(size: 13))
+                    .foregroundColor(KTV.dim)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 6)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(feed.songs.prefix(5).enumerated()), id: \.element.id) { idx, song in
+                        HStack(spacing: 8) {
+                            Text(String(format: "%02d", idx + 1))
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundColor(idx < 3 ? KTV.accentFlat : .white.opacity(0.3))
+                                .frame(width: 20, alignment: .leading)
+                            Text(song.title)
+                                .font(.system(size: 13))
+                                .foregroundColor(.white.opacity(0.88))
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            Spacer(minLength: 4)
+                            Text(song.author)
+                                .font(.system(size: 10))
+                                .foregroundColor(KTV.dim)
+                                .lineLimit(1)
+                                .frame(maxWidth: 76, alignment: .trailing)
+                        }
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 4)
+                        .contentShape(Rectangle())
+                        .onTapGesture { onPick(song) }
+                    }
+                }
+            }
+        }
+    }
+
+    private var wideBody: some View {
         HStack(alignment: .top, spacing: 14) {
             ZStack(alignment: .bottomLeading) {
                 Color.clear
@@ -493,7 +579,7 @@ struct RankBlock: View {
                                startPoint: .bottom, endPoint: .top)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: compact ? 13 : 16, weight: .heavy))
+                        .font(.system(size: 16, weight: .heavy))
                         .foregroundColor(.white)
                         .lineLimit(1)
                     Text(subtitle)
@@ -507,9 +593,9 @@ struct RankBlock: View {
                         .padding(.top, 5)
                     }
                 }
-                .padding(compact ? 8 : 10)
+                .padding(10)
             }
-            .frame(width: compact ? 104 : 132, height: compact ? 126 : 132)
+            .frame(width: 132, height: 132)
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
@@ -519,8 +605,8 @@ struct RankBlock: View {
                     .foregroundColor(KTV.dim)
                     .frame(maxWidth: .infinity, minHeight: 122)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: compact ? 2 : 3), spacing: 0) {
-                    ForEach(Array(feed.songs.prefix(compact ? 6 : 9).enumerated()), id: \.element.id) { idx, song in
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 0) {
+                    ForEach(Array(feed.songs.prefix(9).enumerated()), id: \.element.id) { idx, song in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(String(format: "%02d", idx + 1))
@@ -545,10 +631,6 @@ struct RankBlock: View {
                     }
                 }
             }
-        }
-        .padding(.horizontal, compact ? 12 : 20)
-        .onAppear {
-            if !feed.hasRun { feed.run(keyword, type: 2) }
         }
     }
 }
