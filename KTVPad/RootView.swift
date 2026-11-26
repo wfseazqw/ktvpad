@@ -292,7 +292,7 @@ private struct SideNav: View {
                         Text("帆哥出品")
                             .font(.system(size: 9))
                             .foregroundColor(.white.opacity(0.3))
-                        menuButton(width: 44, height: 24)
+                        settingsButton(width: 66, height: 24)
                             .padding(.top, 2)
                     }
                     .frame(maxWidth: .infinity)
@@ -373,7 +373,7 @@ private struct SideNav: View {
                     .foregroundColor(.white.opacity(0.3))
                     .lineLimit(1)
             }
-            menuButton(width: 40, height: tight ? 22 : 26)
+            settingsButton(width: 42, height: tight ? 36 : 46)
 
             VStack(spacing: tight ? 4 : 6) {
                 ForEach(Tab.allCases, id: \.self) { item in
@@ -410,18 +410,36 @@ private struct SideNav: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func menuButton(width: CGFloat, height: CGFloat) -> some View {
-        Menu {
-            Button("设置") { onSettings() }
-            Button("清空已点") { onClearQueue() }
+    private func settingsButton(width: CGFloat, height: CGFloat) -> some View {
+        Button {
+            onSettings()
         } label: {
-            Text("···")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundColor(.white.opacity(0.7))
-                .frame(width: width, height: height)
-                .background(Color.white.opacity(0.08))
-                .cornerRadius(5)
+            Group {
+                if height < 30 {
+                    // 宽侧栏：齿轮 + 「设置」横排
+                    HStack(spacing: 6) {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 11))
+                        Text("设置")
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                } else {
+                    // 窄侧栏：齿轮在上，文字在下，和其它页签同款
+                    VStack(spacing: 2) {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 15))
+                        Text("设置")
+                            .font(.system(size: 9))
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .frame(width: width, height: height)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.06)))
+            .foregroundColor(.white.opacity(0.65))
         }
+        .buttonStyle(.plain)
     }
 }
 
