@@ -352,6 +352,17 @@ private struct SideNav: View {
                         .font(.system(size: tight ? 12 : 15))
                         .foregroundColor(KTV.dim)
                 )
+            // 手机上也要有名字，和 iPad 上保持一致
+            VStack(spacing: tight ? 1 : 2) {
+                Text("随心K")
+                    .font(.system(size: tight ? 9 : 12, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                Text("KTV 点歌台")
+                    .font(.system(size: tight ? 7 : 9))
+                    .foregroundColor(KTV.dim)
+                    .lineLimit(1)
+            }
             menuButton(width: 40, height: tight ? 22 : 26)
 
             VStack(spacing: tight ? 4 : 6) {
