@@ -119,6 +119,16 @@ struct RootView: View {
                 PlayerBar(player: store.player, showQueue: $showQueue, panel: $barPanel, compact: compact)
             }
         }
+        // 底栏下面那条 home 指示条的空白也铺成底栏的颜色，不然看着像一条黑边
+        .overlay(alignment: .bottom) {
+            if !store.isFullscreenPlaying {
+                Rectangle()
+                    .fill(KTV.panel.opacity(0.98))
+                    .frame(height: 80)
+                    .offset(y: 80)
+                    .allowsHitTesting(false)
+            }
+        }
         .onPreferenceChange(BarHeightKey.self) { h in
             if h > 0, abs(h - barHeight) > 0.5 { barHeight = h }
         }
@@ -327,7 +337,8 @@ private struct SideNav: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(KTV.panel)
+        // 侧栏也一直铺到屏幕最上沿，和顶栏连成一条
+        .background(KTV.panel.ignoresSafeArea(edges: .top))
     }
 
     // iPhone 横屏：矮一半，保证五个页签都在屏幕里
@@ -490,7 +501,8 @@ private struct TopBar: View {
         }
         .padding(.horizontal, compact ? 10 : 16)
         .padding(.vertical, compact ? 8 : 12)
-        .background(KTV.panel)
+        // 顶栏一直铺到屏幕最上沿（灵动岛那条），不露出一条底色
+        .background(KTV.panel.ignoresSafeArea(edges: .top))
     }
 }
 
@@ -646,7 +658,8 @@ private struct PlayerBar: View {
                     Text("\(timeText(dragging ? dragValue : player.progress)) / \(timeText(player.duration))")
                         .font(.system(size: compact ? 9 : 10, design: .monospaced))
                         .foregroundColor(KTV.dim)
-                        .frame(width: compact ? 72 : 82, alignment: .trailing)
+                        .lineLimit(1)
+                        .frame(width: compact ? 90 : 82, alignment: .trailing)
                 }
                 .padding(.horizontal, compact ? 12 : 16)
 
@@ -656,7 +669,8 @@ private struct PlayerBar: View {
                             songBlock(song)
                             controls(song)
                         }
-                        .padding(.horizontal, 10)
+                        .padding(.leading, 10)
+                        .padding(.trailing, 12)
                     }
                 } else {
                     HStack(spacing: 8) {
