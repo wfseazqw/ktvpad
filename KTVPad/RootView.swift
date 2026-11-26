@@ -46,6 +46,8 @@ struct RootView: View {
     /// 启动时量一次安全区，之后固定不动（键盘不再影响排版）
     @State private var fixedTop: CGFloat = 20
     @State private var fixedBottom: CGFloat = 0
+    @State private var fixedLeft: CGFloat = 0
+    @State private var fixedRight: CGFloat = 0
     /// 整页的宽高也量一次固定下来（只在没键盘、转屏、正常激活时刷新）
     @State private var pageSize: CGSize = UIScreen.main.bounds.size
 
@@ -61,6 +63,8 @@ struct RootView: View {
         guard let insets = win?.safeAreaInsets else { return }
         fixedTop = insets.top
         fixedBottom = insets.bottom
+        fixedLeft = insets.left
+        fixedRight = insets.right
         if let b = win?.bounds.size, b.width > 0, b.height > 0, b != pageSize {
             pageSize = b
         }
@@ -223,14 +227,23 @@ struct RootView: View {
         }
         // 页面按“量一次就固定”的安全区排版：键盘弹出时不再跟随任何系统安全区变化，
         // 整页原地不动，键盘只是浮在上面
+        .padding(.leading, fixedLeft)
+        .padding(.trailing, fixedRight)
         .padding(.top, fixedTop)
         .padding(.bottom, fixedBottom)
         .background(KTV.bg)
-        // 尺寸写死成整屏，再按“左上角对齐”钉到屏幕左上角：
-        // 不交给系统的居中/压缩逻辑，整页既不会被顶走，也不会在下边多出一截
+        // 尺寸写死成整屏；外面再套一层“铺满”的容器并把安全区忽略掉，
+        // 让这层容器的左上角就是屏幕左上角，页面按左上角对齐进去 —— 不多出、不偏位
         .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
-        .ignoresSafeArea()
+        // 状态栏那条和左边那条（横屏时的灵动岛/圆角）铺成侧栏的颜色，不留一条别人的底色
+        .overlay(alignment: .top) {
+            Rectangle().fill(KTV.panel).frame(height: fixedTop).allowsHitTesting(false)
+        }
+        .overlay(alignment: .leading) {
+            Rectangle().fill(KTV.panel).frame(width: fixedLeft).allowsHitTesting(false)
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .ignoresSafeArea()
         .onAppear {
             refreshInsets()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { refreshInsets() }
