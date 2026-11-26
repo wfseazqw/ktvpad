@@ -255,6 +255,11 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
             keyboardHeight = max(0, UIScreen.main.bounds.height - end.minY)
+            if KTVDiag.on {
+                KTVLog.add(String(format: "DIAG page kb=%.0f size=(%.0f,%.0f) pad=(%.0f,%.0f,%.0f,%.0f)",
+                                  keyboardHeight, pageSize.width, pageSize.height,
+                                  fixedTop, fixedBottom, fixedLeft, fixedRight))
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardHeight = 0

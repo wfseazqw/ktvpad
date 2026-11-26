@@ -53,13 +53,18 @@ final class KTVRootController: UIViewController {
                 .environmentObject(LibraryStore.shared)
         )
 
-        // 键盘一起一落，等系统的布局动作跑完再钉一遍（动画结束后再钉一遍兜底）
+        // 键盘一起一落，等系统的布局动作跑完再钉一遍（动画过程中多钉几次，动画结束后再钉一遍兜底）
         let center = NotificationCenter.default
         let repin: (Notification) -> Void = { [weak self] _ in
             guard let self = self else { return }
-            DispatchQueue.main.async { self.pinHost() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.pinHost() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { self.pinHost() }
+            self.logState("kb-start")
+            self.pinHost()
+            for t in [0.02, 0.06, 0.12, 0.2, 0.32, 0.45] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                    self.pinHost()
+                    self.logState("kb+\(t)")
+                }
+            }
         }
         observers.append(center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification,
                                             object: nil, queue: .main, using: repin))
@@ -81,12 +86,43 @@ final class KTVRootController: UIViewController {
         pinHost()
     }
 
-    /// 把内容钉回窗口的物理边界：左上角 (0,0)，尺寸就是窗口尺寸。
+    /// 把内容钉回窗口的物理边界：左上角 (0,0) 尺寸就是窗口尺寸，
+    /// 位移（transform/center/bounds）也一并清零，防止系统用变换而不是改 frame 来挪它。
     private func pinHost() {
         let target = view.window?.bounds ?? view.bounds
         guard target.width > 0, target.height > 0 else { return }
+        if host.view.transform != .identity {
+            host.view.transform = .identity
+        }
+        if host.view.layer.transform != CATransform3DIdentity {
+            host.view.layer.transform = CATransform3DIdentity
+        }
+        if host.view.bounds != CGRect(origin: .zero, size: target.size) {
+            host.view.bounds = CGRect(origin: .zero, size: target.size)
+        }
         if host.view.frame != target {
             host.view.frame = target
         }
     }
+
+    /// 把这一刻的关键坐标记到 Documents/KTVLog.txt，用来判断位移发生在哪一层
+    private func logState(_ tag: String) {
+        guard KTVDiag.on else { return }
+        let win = view.window?.bounds ?? .zero
+        let f = host.view.frame
+        let b = host.view.bounds
+        let t = host.view.transform
+        let sa = host.view.safeAreaInsets
+        let msg = String(format: "%@ win=(%.0f,%.0f,%.0f,%.0f) f=(%.0f,%.0f,%.0f,%.0f) b=(%.0f,%.0f,%.0f,%.0f) t=(%.2f,%.2f) sa=(%.0f,%.0f,%.0f,%.0f)",
+                         tag, win.origin.x, win.origin.y, win.width, win.height,
+                         f.origin.x, f.origin.y, f.width, f.height,
+                         b.origin.x, b.origin.y, b.width, b.height,
+                         t.tx, t.ty, sa.top, sa.left, sa.bottom, sa.right)
+        KTVLog.add("DIAG " + msg)
+    }
+}
+
+/// 诊断开关：只在排这个键盘位移问题时打开，定死原因后关掉
+enum KTVDiag {
+    static let on = true
 }
