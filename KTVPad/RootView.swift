@@ -33,6 +33,10 @@ struct RootView: View {
     @State private var toast: String = ""
     @State private var idleCount = 0
     @State private var topBarHeight: CGFloat = 61
+    /// 底栏小面板（切伴奏方式 / 调音）；放在整屏层，点别处就能收回
+    @State private var barPanel: BarPanel = .none
+    /// 底栏实际高度，用来把小面板摆在它正上方
+    @State private var barHeight: CGFloat = 96
 
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -44,6 +48,8 @@ struct RootView: View {
                         onSettings: { showSettings = true },
                         onClearQueue: { store.clearPending() }) { newTab in
                     feed.clear()
+                    showQueue = false
+                    barPanel = .none
                     tab = newTab
                 }
                 .frame(width: compact ? 66 : 158)
@@ -73,6 +79,14 @@ struct RootView: View {
             .background(KTV.bg)
             // 已点：浮层。顶部让开搜索栏，宽度固定，不参与主界面布局
             if showQueue {
+                // 点别的地方就把已点面板收回去（左侧导航留出来，点它直接切页签）
+                Color.black.opacity(0.35)
+                    .ignoresSafeArea()
+                    .padding(.leading, compact ? 66 : 158)
+                    .contentShape(Rectangle())
+                    .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { showQueue = false } }
+                    .transition(.opacity)
+
                 VStack(spacing: 0) {
                     Spacer().frame(height: topBarHeight + 1)
                     QueuePanel(onClose: {
@@ -102,7 +116,23 @@ struct RootView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !store.isFullscreenPlaying {
-                PlayerBar(player: store.player, showQueue: $showQueue, compact: compact)
+                PlayerBar(player: store.player, showQueue: $showQueue, panel: $barPanel, compact: compact)
+            }
+        }
+        .onPreferenceChange(BarHeightKey.self) { h in
+            if h > 0, abs(h - barHeight) > 0.5 { barHeight = h }
+        }
+        // 底栏的小面板画在整屏这一层：遮罩铺满全屏，点哪儿都能收回
+        .overlay {
+            if barPanel != .none, !store.isFullscreenPlaying {
+                BarPanelLayer(player: store.player,
+                              compact: compact,
+                              panel: barPanel,
+                              bottomInset: barHeight + 8,
+                              onClose: {
+                                  withAnimation(.easeInOut(duration: 0.15)) { barPanel = .none }
+                              })
+                    .environmentObject(store)
             }
         }
         .overlay(alignment: .bottom) {
@@ -594,11 +624,11 @@ private struct PlayerBar: View {
     @EnvironmentObject var lib: LibraryStore
     @ObservedObject var player: PlayerController
     @Binding var showQueue: Bool
+    @Binding var panel: BarPanel
     let compact: Bool
 
     @State private var dragging = false
     @State private var dragValue: Double = 0
-    @State private var panel: BarPanel = .none
 
     var body: some View {
         VStack(spacing: compact ? 4 : 6) {
@@ -663,9 +693,11 @@ private struct PlayerBar: View {
         }
         .padding(.vertical, compact ? 6 : 8)
         .background(KTV.panel.opacity(0.98).ignoresSafeArea(edges: .bottom))
-        .overlay {
-            if panel != .none { panelLayer() }
-        }
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: BarHeightKey.self, value: geo.size.height)
+            }
+        )
     }
 
     private func songBlock(_ song: Song) -> some View {
@@ -788,19 +820,47 @@ private struct PlayerBar: View {
         openPanel(.vocalMode)
     }
 
-    private func panelLayer() -> some View {
+    private func timeText(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "00:00" }
+        let s = Int(seconds)
+        return String(format: "%02d:%02d", s / 60, s % 60)
+    }
+}
+
+// MARK: - 底栏小面板层
+
+private struct BarHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 96
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+/// 底栏的小面板单独放在整屏这一层：遮罩铺满全屏，点哪儿都能收回
+private struct BarPanelLayer: View {
+    @EnvironmentObject var store: QueueStore
+    @ObservedObject var player: PlayerController
+    let compact: Bool
+    let panel: BarPanel
+    let bottomInset: CGFloat
+    var onClose: () -> Void
+
+    var body: some View {
         ZStack {
-            Color.black.opacity(0.5).ignoresSafeArea()
-                .onTapGesture { closePanel() }
+            Color.black.opacity(0.5)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { onClose() }
+
             VStack {
-                Spacer()
+                Spacer(minLength: 0)
                 switch panel {
                 case .vocalMode: vocalPanel()
                 case .tuning: tuningPanel()
                 case .none: EmptyView()
                 }
             }
-            .padding(.bottom, compact ? 92 : 100)
+            .padding(.bottom, bottomInset)
             .padding(.horizontal, 16)
         }
         .transition(.opacity)
@@ -812,7 +872,7 @@ private struct PlayerBar: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(.white)
             content()
-            Button { closePanel() } label: {
+            Button { onClose() } label: {
                 Text("取消")
                     .font(.system(size: 12))
                     .foregroundColor(KTV.dim)
@@ -832,12 +892,12 @@ private struct PlayerBar: View {
             methodRow("人声消除", detail: "左右声道消音，秒切；残留人声会多一点", on: !store.trueSeparation) {
                 store.trueSeparation = false
                 store.switchVocal(method: .cut)
-                closePanel()
+                onClose()
             }
             methodRow("人声分离", detail: "本机模型真分离，最干净；第一次要算一会儿", on: store.trueSeparation) {
                 store.trueSeparation = true
                 store.switchVocal(method: .separate)
-                closePanel()
+                onClose()
             }
         }
     }
@@ -912,11 +972,5 @@ private struct PlayerBar: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
         }
         .buttonStyle(.plain)
-    }
-
-    private func timeText(_ seconds: Double) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return "00:00" }
-        let s = Int(seconds)
-        return String(format: "%02d:%02d", s / 60, s % 60)
     }
 }

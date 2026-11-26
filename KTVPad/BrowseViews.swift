@@ -353,6 +353,20 @@ struct RecommendView: View {
                 }
             }
         }
+        // 顶部这套板块可以左右滑：往左滑到下一个，往右滑回上一个
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { value in
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    guard abs(dx) > 36, abs(dx) > abs(dy) else { return }
+                    if dx < 0 {
+                        if bannerIndex < banners.count - 1 { bannerIndex += 1 }
+                    } else {
+                        if bannerIndex > 0 { bannerIndex -= 1 }
+                    }
+                }
+        )
     }
 }
 
