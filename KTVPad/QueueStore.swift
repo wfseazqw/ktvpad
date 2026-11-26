@@ -114,6 +114,26 @@ final class QueueStore: ObservableObject {
         return copy
     }
 
+    /// 播放全部：把整页歌单排到待唱列表，并立刻从第一首开唱
+    func playAll(_ songs: [Song]) {
+        guard !songs.isEmpty else { return }
+        autoFillRounds = 0
+        if currentIndex >= 0 {
+            // 正在唱：这批歌插到当前曲后面，接着唱
+            var at = currentIndex + 1
+            for song in songs {
+                queue.insert(unique(song), at: min(at, queue.count))
+                at += 1
+            }
+            currentIndex += 1
+        } else {
+            for song in songs { queue.append(unique(song)) }
+            currentIndex = 0
+        }
+        playCurrent()
+        status = "播放全部：\(songs.count) 首"
+    }
+
     func remove(_ song: Song) {
         if song.id == current?.id {
             status = "正在唱的歌不能删，先点“下一首”"

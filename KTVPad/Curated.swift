@@ -155,44 +155,34 @@ struct PlaylistEntry: Identifiable {
     let title: String
     let keyword: String
     let tags: [String]
-    let colors: [Color]
+    let cover: String
 }
 
 enum PlaylistData {
     static let items: [PlaylistEntry] = [
-        PlaylistEntry(title: "抖音热歌", keyword: "抖音热歌 伴奏", tags: ["抖音", "热门"],
-                      colors: [Color(red: 0.10, green: 0.55, blue: 0.52), Color(red: 0.09, green: 0.33, blue: 0.45)]),
-        PlaylistEntry(title: "把人生揉进一张歌单", keyword: "人生 感悟 歌曲 伴奏", tags: ["必点", "精选"],
-                      colors: [Color(red: 0.20, green: 0.24, blue: 0.32), Color(red: 0.10, green: 0.13, blue: 0.20)]),
-        PlaylistEntry(title: "经典老歌100首", keyword: "经典老歌 伴奏", tags: ["怀旧", "必点"],
-                      colors: [Color(red: 0.30, green: 0.42, blue: 0.50), Color(red: 0.13, green: 0.20, blue: 0.30)]),
-        PlaylistEntry(title: "恭喜发财", keyword: "恭喜发财 伴奏", tags: ["节日", "新年", "祝福"],
-                      colors: [Color(red: 0.72, green: 0.12, blue: 0.15), Color(red: 0.45, green: 0.08, blue: 0.16)]),
-        PlaylistEntry(title: "歌剧·音乐剧", keyword: "音乐剧 选段 伴奏", tags: ["影视", "音乐剧"],
-                      colors: [Color(red: 0.32, green: 0.30, blue: 0.28), Color(red: 0.14, green: 0.14, blue: 0.16)]),
-        PlaylistEntry(title: "怀念青春", keyword: "青春 校园 歌曲 伴奏", tags: ["怀旧"],
-                      colors: [Color(red: 0.62, green: 0.52, blue: 0.30), Color(red: 0.34, green: 0.27, blue: 0.16)]),
-        PlaylistEntry(title: "新年新气象", keyword: "新年 歌曲 伴奏", tags: ["新年", "祝福"],
-                      colors: [Color(red: 0.70, green: 0.16, blue: 0.18), Color(red: 0.38, green: 0.10, blue: 0.14)]),
-        PlaylistEntry(title: "一个城市一首歌", keyword: "城市 民谣 伴奏", tags: ["民谣", "情怀"],
-                      colors: [Color(red: 0.36, green: 0.34, blue: 0.31), Color(red: 0.16, green: 0.16, blue: 0.17)]),
-        PlaylistEntry(title: "一唱就老了", keyword: "岁月 老歌 伴奏", tags: ["怀旧", "岁月"],
-                      colors: [Color(red: 0.20, green: 0.42, blue: 0.55), Color(red: 0.10, green: 0.22, blue: 0.33)]),
-        PlaylistEntry(title: "当年红遍大街小巷的歌", keyword: "网络神曲 伴奏", tags: ["必点", "神曲"],
-                      colors: [Color(red: 0.28, green: 0.28, blue: 0.30), Color(red: 0.12, green: 0.12, blue: 0.14)]),
-        PlaylistEntry(title: "圣诞快乐", keyword: "圣诞 歌曲 伴奏", tags: ["节日", "圣诞"],
-                      colors: [Color(red: 0.16, green: 0.34, blue: 0.55), Color(red: 0.08, green: 0.18, blue: 0.35)]),
-        PlaylistEntry(title: "团建必点", keyword: "团建 歌曲 伴奏", tags: ["团建", "活动"],
-                      colors: [Color(red: 0.20, green: 0.22, blue: 0.48), Color(red: 0.10, green: 0.12, blue: 0.30)]),
-        PlaylistEntry(title: "锦绣中华", keyword: "我爱你中国 伴奏", tags: ["主旋律", "合唱"],
-                      colors: [Color(red: 0.66, green: 0.12, blue: 0.12), Color(red: 0.33, green: 0.06, blue: 0.12)]),
-        PlaylistEntry(title: "花好月圆", keyword: "花好月圆 伴奏", tags: ["民歌", "喜庆"],
-                      colors: [Color(red: 0.28, green: 0.36, blue: 0.55), Color(red: 0.13, green: 0.18, blue: 0.32)]),
-        PlaylistEntry(title: "儿童节", keyword: "儿歌 伴奏", tags: ["亲子", "节日"],
-                      colors: [Color(red: 0.26, green: 0.55, blue: 0.62), Color(red: 0.12, green: 0.26, blue: 0.36)]),
-        PlaylistEntry(title: "无奋斗不青春", keyword: "励志 歌曲 伴奏", tags: ["励志", "青春"],
-                      colors: [Color(red: 0.16, green: 0.30, blue: 0.60), Color(red: 0.08, green: 0.14, blue: 0.33)]),
-        PlaylistEntry(title: "劳动节·劳动者之歌", keyword: "劳动者 歌曲 伴奏", tags: ["节日", "劳动"],
-                      colors: [Color(red: 0.70, green: 0.40, blue: 0.10), Color(red: 0.38, green: 0.20, blue: 0.08)])
+        PlaylistEntry(title: "抖音热歌", keyword: "抖音热歌 伴奏", tags: ["抖音", "热门"], cover: "pl_douyin"),
+        PlaylistEntry(title: "把人生揉进一张歌单", keyword: "人生 感悟 歌曲 伴奏", tags: ["必点", "精选"], cover: "pl_rensheng"),
+        PlaylistEntry(title: "经典老歌100首", keyword: "经典老歌 伴奏", tags: ["怀旧", "必点"], cover: "pl_laoge"),
+        PlaylistEntry(title: "恭喜发财", keyword: "恭喜发财 伴奏", tags: ["节日", "新年", "祝福"], cover: "pl_gongxi"),
+        PlaylistEntry(title: "歌剧·音乐剧", keyword: "音乐剧 选段 伴奏", tags: ["影视", "音乐剧"], cover: "pl_yinyueju"),
+        PlaylistEntry(title: "怀念青春", keyword: "青春 校园 歌曲 伴奏", tags: ["怀旧"], cover: "pl_qingchun"),
+        PlaylistEntry(title: "新年新气象", keyword: "新年 歌曲 伴奏", tags: ["新年", "祝福"], cover: "pl_xinnian"),
+        PlaylistEntry(title: "一个城市一首歌", keyword: "城市 民谣 伴奏", tags: ["民谣", "情怀"], cover: "pl_chengshi"),
+        PlaylistEntry(title: "一唱就老了", keyword: "岁月 老歌 伴奏", tags: ["怀旧", "岁月"], cover: "pl_laole"),
+        PlaylistEntry(title: "当年红遍大街小巷的歌", keyword: "网络神曲 伴奏", tags: ["必点", "神曲"], cover: "pl_jiedao"),
+        PlaylistEntry(title: "圣诞快乐", keyword: "圣诞 歌曲 伴奏", tags: ["节日", "圣诞"], cover: "pl_shengdan"),
+        PlaylistEntry(title: "团建必点", keyword: "团建 歌曲 伴奏", tags: ["团建", "活动"], cover: "pl_tuanjian"),
+        PlaylistEntry(title: "锦绣中华", keyword: "我爱你中国 伴奏", tags: ["主旋律", "合唱"], cover: "pl_jinxiu"),
+        PlaylistEntry(title: "花好月圆", keyword: "花好月圆 伴奏", tags: ["民歌", "喜庆"], cover: "pl_huahao"),
+        PlaylistEntry(title: "儿童节", keyword: "儿歌 伴奏", tags: ["亲子", "节日"], cover: "pl_ertong"),
+        PlaylistEntry(title: "无奋斗不青春", keyword: "励志 歌曲 伴奏", tags: ["励志", "青春"], cover: "pl_fendou"),
+        PlaylistEntry(title: "生日派对", keyword: "生日 歌曲 伴奏", tags: ["生日", "派对"], cover: "pl_shengri"),
+        PlaylistEntry(title: "婚礼进行曲", keyword: "婚礼 歌曲 伴奏", tags: ["婚礼", "浪漫"], cover: "pl_hunli"),
+        PlaylistEntry(title: "军旅赞歌", keyword: "军旅歌曲 伴奏", tags: ["军旅", "主旋律"], cover: "pl_junlv"),
+        PlaylistEntry(title: "校园民谣", keyword: "校园民谣 伴奏", tags: ["校园", "青春"], cover: "pl_xiaoyuan"),
+        PlaylistEntry(title: "古风国潮", keyword: "古风 歌曲 伴奏", tags: ["国风", "古风"], cover: "pl_gufeng"),
+        PlaylistEntry(title: "广场舞金曲", keyword: "广场舞 歌曲 伴奏", tags: ["广场舞", "热门"], cover: "pl_guangchang"),
+        PlaylistEntry(title: "戏曲名段", keyword: "戏曲 选段 伴奏", tags: ["戏曲", "经典"], cover: "pl_xiqu"),
+        PlaylistEntry(title: "情歌对唱", keyword: "情歌对唱 伴奏", tags: ["对唱", "情歌"], cover: "pl_duichang")
     ]
 }

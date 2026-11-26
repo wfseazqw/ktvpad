@@ -154,10 +154,35 @@ struct SongRow: View {
     }
 }
 
+/// 只要有歌曲列表，就给一个「播放全部」：整页排进待唱并立刻从第一首开唱
+struct PlayAllButton: View {
+    var count: Int
+    var compact: Bool = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: "play.fill")
+                    .font(.system(size: compact ? 9 : 10, weight: .bold))
+                Text(count > 0 ? "播放全部 \(count)" : "播放全部")
+                    .font(.system(size: compact ? 11 : 12, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, compact ? 9 : 12)
+            .padding(.vertical, compact ? 6 : 7)
+            .background(Capsule().fill(KTV.accent))
+            .foregroundColor(.white)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - 搜索结果页
 
 struct FeedResultView: View {
     @ObservedObject var feed: FeedModel
+    @EnvironmentObject var store: QueueStore
     var onBack: () -> Void
     var onPick: (Song) -> Void
 
@@ -187,6 +212,12 @@ struct FeedResultView: View {
                     .foregroundColor(KTV.dim)
 
                 Spacer()
+
+                if !feed.songs.isEmpty {
+                    PlayAllButton(count: feed.songs.count, compact: compact) {
+                        store.playAll(feed.songs)
+                    }
+                }
 
                 HStack(spacing: 10) {
                     Button { asList = false } label: {
@@ -252,6 +283,13 @@ private struct BannerCenterKey: PreferenceKey {
     }
 }
 
+private struct BannerItem {
+    let title: String
+    let subtitle: String
+    let keyword: String
+    let image: String
+}
+
 struct RecommendView: View {
     var onRun: (String) -> Void
     var onPick: (Song) -> Void
@@ -264,15 +302,11 @@ struct RecommendView: View {
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
 
-    private let banners: [(String, String, String, [Color])] = [
-        ("团建必点", "MUST-HAVE SONGS FOR TEAM BUILDING", "团建",
-         [Color(red: 0.13, green: 0.24, blue: 0.68), Color(red: 0.52, green: 0.16, blue: 0.55)]),
-        ("DJ舞曲精选", "BEST DJ DANCE SONGS", "DJ",
-         [Color(red: 0.62, green: 0.10, blue: 0.34), Color(red: 0.22, green: 0.10, blue: 0.36)]),
-        ("我记得你爱我", "REMEMBER I LOVE YOU", "情歌",
-         [Color(red: 0.36, green: 0.30, blue: 0.24), Color(red: 0.12, green: 0.12, blue: 0.14)]),
-        ("恭喜发财", "HAPPY NEW YEAR", "新年",
-         [Color(red: 0.62, green: 0.10, blue: 0.12), Color(red: 0.30, green: 0.06, blue: 0.10)])
+    private let banners: [BannerItem] = [
+        BannerItem(title: "团建必点", subtitle: "MUST-HAVE SONGS FOR TEAM BUILDING", keyword: "团建", image: "bn_tj"),
+        BannerItem(title: "DJ舞曲精选", subtitle: "BEST DJ DANCE SONGS", keyword: "DJ", image: "bn_dj"),
+        BannerItem(title: "我记得你爱我", subtitle: "REMEMBER I LOVE YOU", keyword: "情歌", image: "bn_qg"),
+        BannerItem(title: "恭喜发财", subtitle: "HAPPY NEW YEAR", keyword: "新年", image: "bn_xn")
     ]
 
     var body: some View {
@@ -280,8 +314,14 @@ struct RecommendView: View {
             VStack(alignment: .leading, spacing: compact ? 14 : 20) {
                 carousel
 
-                RankBlock(title: "翻升榜", keyword: "热门伴奏", onPick: onPick)
-                RankBlock(title: "新歌排行榜", keyword: "新歌 伴奏", onPick: onPick)
+                RankBlock(title: "翻升榜", subtitle: "SOARING LIST", cover: "rk_fansheng",
+                          keyword: "热门伴奏", onPick: onPick)
+                RankBlock(title: "新歌排行榜", subtitle: "NEW SONG LIST", cover: "rk_xinge",
+                          keyword: "新歌 伴奏", onPick: onPick)
+                RankBlock(title: "热歌榜", subtitle: "HOT SONG LIST", cover: "rk_rege",
+                          keyword: "经典老歌 伴奏", onPick: onPick)
+                RankBlock(title: "华语榜", subtitle: "CHINESE LIST", cover: "rk_huayu",
+                          keyword: "华语经典 伴奏", onPick: onPick)
             }
             .padding(.vertical, 16)
         }
@@ -316,9 +356,9 @@ struct RecommendView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 12) {
                             ForEach(banners.indices, id: \.self) { i in
-                                BannerCard(title: banners[i].0,
-                                           subtitle: banners[i].1,
-                                           colors: banners[i].3) { onRun(banners[i].2) }
+                                BannerCard(title: banners[i].title,
+                                           subtitle: banners[i].subtitle,
+                                           image: banners[i].image) { onRun(banners[i].keyword) }
                                     .frame(width: cardWidth(vw), height: cardHeight)
                                     .scaleEffect(scaleFor(i, viewport: vw))
                                     .background(
@@ -396,7 +436,7 @@ struct RecommendView: View {
 struct BannerCard: View {
     let title: String
     let subtitle: String
-    let colors: [Color]
+    let image: String
     var action: () -> Void
 
     @Environment(\.horizontalSizeClass) private var hSize
@@ -404,7 +444,12 @@ struct BannerCard: View {
     var body: some View {
         Button(action: action) {
             ZStack(alignment: .bottomLeading) {
-                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                Color.clear
+                Image(image)
+                    .resizable()
+                    .scaledToFill()
+                LinearGradient(colors: [Color.black.opacity(0.78), Color.black.opacity(0.30), Color.black.opacity(0.05)],
+                               startPoint: .bottom, endPoint: .top)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
                         .font(.system(size: hSize == .compact ? 20 : 28, weight: .heavy))
@@ -412,11 +457,12 @@ struct BannerCard: View {
                         .minimumScaleFactor(0.7)
                         .foregroundColor(.white)
                     Text(subtitle)
-                        .font(.system(size: 8, weight: .medium))
-                        .foregroundColor(.white.opacity(0.75))
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.8))
                 }
                 .padding(18)
             }
+            .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
@@ -425,10 +471,13 @@ struct BannerCard: View {
 
 struct RankBlock: View {
     let title: String
+    let subtitle: String
+    let cover: String
     let keyword: String
     var onPick: (Song) -> Void
 
     @StateObject private var feed = FeedModel()
+    @EnvironmentObject var store: QueueStore
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -436,20 +485,32 @@ struct RankBlock: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             ZStack(alignment: .bottomLeading) {
-                LinearGradient(colors: [Color(red: 0.60, green: 0.10, blue: 0.34),
-                                        Color(red: 0.22, green: 0.14, blue: 0.48)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                Color.clear
+                Image(cover)
+                    .resizable()
+                    .scaledToFill()
+                LinearGradient(colors: [Color.black.opacity(0.72), Color.black.opacity(0.18)],
+                               startPoint: .bottom, endPoint: .top)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 16, weight: .heavy))
+                        .font(.system(size: compact ? 13 : 16, weight: .heavy))
                         .foregroundColor(.white)
-                    Text("SOARING LIST")
-                        .font(.system(size: 7, weight: .medium))
-                        .foregroundColor(.white.opacity(0.6))
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.system(size: 7, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.7))
+                        .lineLimit(1)
+                    if !feed.songs.isEmpty {
+                        PlayAllButton(count: feed.songs.count, compact: true) {
+                            store.playAll(feed.songs)
+                        }
+                        .padding(.top, 5)
+                    }
                 }
-                .padding(12)
+                .padding(compact ? 8 : 10)
             }
-            .frame(width: compact ? 96 : 128, height: 122)
+            .frame(width: compact ? 104 : 132, height: compact ? 126 : 132)
+            .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
             if feed.songs.isEmpty {
@@ -605,6 +666,7 @@ struct CategoryView: View {
     var onPick: (Song) -> Void
 
     @StateObject private var feed = FeedModel()
+    @EnvironmentObject var store: QueueStore
     @State private var selected = CategoryData.items[0].title
     @State private var asGrid = false
 
@@ -647,6 +709,12 @@ struct CategoryView: View {
                     .font(.system(size: 11))
                     .foregroundColor(KTV.dim)
                 Spacer()
+
+                if !feed.songs.isEmpty {
+                    PlayAllButton(count: feed.songs.count) {
+                        store.playAll(feed.songs)
+                    }
+                }
 
                 HStack(spacing: 10) {
                     Button { asGrid = false } label: {
@@ -716,42 +784,55 @@ struct PlaylistView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.white)
 
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: compact ? 2 : 6), spacing: compact ? 12 : 16) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: compact ? 10 : 14), count: compact ? 2 : 5), spacing: compact ? 14 : 18) {
                     ForEach(PlaylistData.items) { item in
                         Button { onRun(item.keyword) } label: {
-                            VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 7) {
                                 ZStack(alignment: .bottomLeading) {
-                                    LinearGradient(colors: item.colors,
-                                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(item.title)
-                                            .font(.system(size: 15, weight: .heavy))
-                                            .foregroundColor(.white)
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.leading)
-                                        Text("PLAYLIST")
-                                            .font(.system(size: 7, weight: .medium))
-                                            .foregroundColor(.white.opacity(0.6))
+                                    Color.clear
+                                    Image(item.cover)
+                                        .resizable()
+                                        .scaledToFill()
+                                    LinearGradient(colors: [Color.black.opacity(0.62), Color.clear],
+                                                   startPoint: .bottom, endPoint: .top)
+                                        .frame(height: 66)
+                                        .frame(maxHeight: .infinity, alignment: .bottom)
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "music.note")
+                                            .font(.system(size: 7, weight: .bold))
+                                        Text("随心K")
+                                            .font(.system(size: 9, weight: .medium))
                                     }
-                                    .padding(10)
+                                    .foregroundColor(.white.opacity(0.92))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().fill(Color.black.opacity(0.32)))
+                                    .padding(8)
                                 }
-                                .frame(height: 118)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .aspectRatio(1, contentMode: .fit)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 9))
+                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.06), lineWidth: 1))
 
                                 Text(item.title)
-                                    .font(.system(size: 12, weight: .medium))
+                                    .font(.system(size: 12.5, weight: .medium))
                                     .foregroundColor(.white)
                                     .lineLimit(1)
 
                                 HStack(spacing: 5) {
-                                    ForEach(item.tags.prefix(2), id: \.self) { t in
-                                        Text(t)
+                                    ForEach(0..<min(2, item.tags.count), id: \.self) { idx in
+                                        Text(item.tags[idx])
                                             .font(.system(size: 9))
+                                            .lineLimit(1)
                                             .padding(.horizontal, 5)
                                             .padding(.vertical, 2)
-                                            .background(KTV.cardHi)
-                                            .foregroundColor(.white.opacity(0.6))
-                                            .cornerRadius(3)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 3)
+                                                    .fill(idx == 0 ? Color(red: 1.0, green: 0.55, blue: 0.22).opacity(0.16)
+                                                                   : Color(red: 0.62, green: 0.45, blue: 1.0).opacity(0.18))
+                                            )
+                                            .foregroundColor(idx == 0 ? Color(red: 1.0, green: 0.66, blue: 0.38)
+                                                                      : Color(red: 0.74, green: 0.62, blue: 1.0))
                                     }
                                 }
                             }
@@ -771,6 +852,7 @@ struct PlaylistView: View {
 
 struct MineView: View {
     @EnvironmentObject var lib: LibraryStore
+    @EnvironmentObject var store: QueueStore
     var onPick: (Song) -> Void
 
     @Environment(\.horizontalSizeClass) private var hSize
@@ -821,6 +903,11 @@ struct MineView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white)
                 Spacer()
+                if !songs.isEmpty {
+                    PlayAllButton(count: songs.count) {
+                        store.playAll(songs)
+                    }
+                }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 10)
