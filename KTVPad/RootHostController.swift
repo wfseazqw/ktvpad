@@ -94,7 +94,7 @@ final class KTVRootController: UIViewController {
         if host.view.transform != .identity {
             host.view.transform = .identity
         }
-        if host.view.layer.transform != CATransform3DIdentity {
+        if !CATransform3DEqualToTransform(host.view.layer.transform, CATransform3DIdentity) {
             host.view.layer.transform = CATransform3DIdentity
         }
         if host.view.bounds != CGRect(origin: .zero, size: target.size) {
