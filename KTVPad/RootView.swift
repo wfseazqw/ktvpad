@@ -871,10 +871,9 @@ private struct PlayerBar: View {
         panelCard("调音") {
             // 音量：滑块
             HStack(spacing: 8) {
-                Image(systemName: player.isMuted ? "speaker.slash.fill" : "speaker.wave.1.fill")
-                    .font(.system(size: 11))
-                    .foregroundColor(KTV.dim)
-                    .frame(width: 16)
+                Text("音量")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.white)
                 Slider(value: Binding(get: { player.volume }, set: { player.setVolume($0) }), in: 0...1)
                     .tint(Color(red: 1.0, green: 0.6, blue: 0.3))
                 Text("\(Int((player.volume * 100).rounded()))%")
