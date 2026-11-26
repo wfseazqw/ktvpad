@@ -103,7 +103,7 @@ final class VocalSeparator {
         let audio = try await BiliService.shared.audioFile(for: bvid)
 
         progress("正在解码音轨…")
-        var source = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<(left: [Float], right: [Float]), Error>) in
+        let source = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<(left: [Float], right: [Float]), Error>) in
             work.async {
                 do {
                     let samples = try Self.decodeToStereo(audio)
@@ -119,7 +119,7 @@ final class VocalSeparator {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             work.async {
                 do {
-                    try self.separateChunked(left: &source.left, right: &source.right,
+                    try self.separateChunked(left: source.left, right: source.right,
                                              output: out, progress: progress)
                     cont.resume(returning: ())
                 } catch {
@@ -212,7 +212,7 @@ final class VocalSeparator {
 
     // MARK: - 分段分离
 
-    private func separateChunked(left: inout [Float], right: inout [Float], output: URL,
+    private func separateChunked(left: [Float], right: [Float], output: URL,
                                  progress: @escaping (String) -> Void) throws {
         let engine = try makeEngine()
         let total = min(left.count, right.count)
@@ -298,9 +298,6 @@ final class VocalSeparator {
 
         if cancelFlag { throw SepError.cancelled }
         KTVLog.add("sep: 分离算完 \(total) 帧 / \(chunkCount) 段，准备写 wav")
-        // 原始样本已经用完了，先放掉再写文件，写的时候少占一份 80MB
-        left = []
-        right = []
         writeWav(left: outL, right: outR, frames: total, to: output)
         KTVLog.add("sep: wav 写完 \(total) 帧")
     }
