@@ -269,9 +269,7 @@ final class ListenStore: ObservableObject {
         recent.removeAll { $0.bvid == song.bvid }
         recent.insert(song, at: 0)
         if recent.count > 40 { recent = Array(recent.prefix(40)) }
-        if let data = try? JSONEncoder().encode(recent) {
-            UserDefaults.standard.set(data, forKey: recentKey)
-        }
+        saveRecent()
     }
 
     // MARK: - 收藏
@@ -287,8 +285,91 @@ final class ListenStore: ObservableObject {
             favorites.insert(song, at: 0)
             if favorites.count > 200 { favorites = Array(favorites.prefix(200)) }
         }
+        saveFavorites()
+    }
+
+    private func saveFavorites() {
         if let data = try? JSONEncoder().encode(favorites) {
             UserDefaults.standard.set(data, forKey: favKey)
+        }
+    }
+
+    private func saveRecent() {
+        if let data = try? JSONEncoder().encode(recent) {
+            UserDefaults.standard.set(data, forKey: recentKey)
+        }
+    }
+
+    // MARK: - 删除 / 清空 / 排序
+
+    /// 从收藏里删掉这几首
+    func removeFavorites(_ bvids: Set<String>) {
+        guard !bvids.isEmpty else { return }
+        favorites.removeAll { bvids.contains($0.bvid) }
+        saveFavorites()
+    }
+
+    func clearFavorites() {
+        favorites.removeAll()
+        saveFavorites()
+    }
+
+    /// 从最近播放里删掉这几首
+    func removeRecent(_ bvids: Set<String>) {
+        guard !bvids.isEmpty else { return }
+        recent.removeAll { bvids.contains($0.bvid) }
+        saveRecent()
+    }
+
+    func clearRecent() {
+        recent.removeAll()
+        saveRecent()
+    }
+
+    /// 从播放列表里删掉这几行（当前这首被删掉就停，别的就顺位往下走）
+    func removeFromQueue(_ idxs: Set<Int>) {
+        guard !idxs.isEmpty else { return }
+        let cur = current
+        let ids = idxs.compactMap { (i: Int) -> String? in
+            (i >= 0 && i < queue.count) ? queue[i].bvid : nil
+        }
+        queue.removeAll { ids.contains($0.bvid) }
+        if queue.isEmpty {
+            index = -1
+            player.stop()
+            isPlaying = false
+            progress = 0
+            duration = 0
+            return
+        }
+        if let cur = cur, let ni = queue.firstIndex(where: { $0.bvid == cur.bvid }) {
+            index = ni
+        } else {
+            index = min(max(index, 0), queue.count - 1)
+            playCurrent()
+        }
+    }
+
+    func clearQueue() {
+        queue.removeAll()
+        index = -1
+        player.stop()
+        isPlaying = false
+        progress = 0
+        duration = 0
+        status = ""
+    }
+
+    /// 播放列表排序：0 原样、1 按歌名、2 按歌手。当前这首留在队列里接着放
+    func resortQueue(_ mode: Int) {
+        guard queue.count > 1 else { return }
+        switch mode {
+        case 1: queue.sort { $0.title < $1.title }
+        case 2: queue.sort { $0.author < $1.author }
+        default: return
+        }
+        if let cur = current, let ni = queue.firstIndex(where: { $0.bvid == cur.bvid }) {
+            index = ni
         }
     }
 

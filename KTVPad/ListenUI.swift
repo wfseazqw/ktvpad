@@ -46,7 +46,6 @@ struct ListenRootView: View {
     @State private var libraryKeyword = "热歌"
     @State private var searchTick = 0
     @State private var showList = false
-    @State private var showNowPlaying = false
     @State private var showSettings = false
     @State private var showQueue = false
     @State private var showFavorites = false
@@ -63,46 +62,41 @@ struct ListenRootView: View {
             VStack(spacing: 8) {
                 tabContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                miniBar
-                    .padding(.horizontal, 12)
+                if tab != .playing {
+                    miniBar
+                        .padding(.horizontal, 12)
+                }
                 tabBar
             }
 
             if showList {
-                ListenLibraryTab(insets: insets, keyword: libraryKeyword, trigger: searchTick, onClose: { showList = false }) { song, list in
+                ListenLibraryTab(insets: insets,
+                                 keyword: libraryKeyword,
+                                 trigger: searchTick,
+                                 onClose: { showList = false },
+                                 onPick: { song, list in
                     listen.play(song, in: list)
-                    showNowPlaying = true
-                }
-            }
-
-            if showNowPlaying {
-                ListenNowPlaying(showQueue: $showQueue, onClose: { showNowPlaying = false })
+                    showList = false
+                    tab = .playing
+                })
             }
 
             if showQueue {
-                ListenQueuePanel(insets: insets, onClose: { showQueue = false })
+                ListenTracksPanel(kind: .queue, insets: insets,
+                                  onClose: { showQueue = false },
+                                  onPlayed: { tab = .playing })
             }
 
             if showFavorites {
-                ListenSongListPanel(title: "我的收藏",
-                                    songs: listen.favorites,
-                                    insets: insets,
-                                    onClose: { showFavorites = false }) { song, list in
-                    listen.play(song, in: list)
-                    showFavorites = false
-                    showNowPlaying = true
-                }
+                ListenTracksPanel(kind: .favorites, insets: insets,
+                                  onClose: { showFavorites = false },
+                                  onPlayed: { tab = .playing })
             }
 
             if showRecent {
-                ListenSongListPanel(title: "最近播放",
-                                    songs: listen.recent,
-                                    insets: insets,
-                                    onClose: { showRecent = false }) { song, list in
-                    listen.play(song, in: list)
-                    showRecent = false
-                    showNowPlaying = true
-                }
+                ListenTracksPanel(kind: .recent, insets: insets,
+                                  onClose: { showRecent = false },
+                                  onPlayed: { tab = .playing })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -125,8 +119,10 @@ struct ListenRootView: View {
 
     @ViewBuilder private var tabContent: some View {
         switch tab {
-        case .home, .playing:
+        case .home:
             homeScroll
+        case .playing:
+            ListenNowPlaying(showQueue: $showQueue, onClose: { tab = .home })
         case .mine:
             ListenMineTab(insets: insets,
                           onOpenQueue: { showQueue = true },
@@ -134,7 +130,7 @@ struct ListenRootView: View {
                           onOpenRecent: { showRecent = true },
                           onOpenSettings: { showSettings = true }) { song, list in
                 listen.play(song, in: list)
-                showNowPlaying = true
+                tab = .playing
             }
         }
     }
@@ -191,13 +187,9 @@ struct ListenRootView: View {
         )
     }
 
-    /// 首页 / 我的 切板块；中间的“播放”不切板块，直接开播放页
+    /// 首页 / 播放 / 我的 三个板块随便切，中间的“播放”就是播放页本身
     private func pickTab(_ t: ListenTab) {
-        if t == .playing {
-            showNowPlaying = true
-        } else {
-            tab = t
-        }
+        tab = t
     }
 
     // MARK: 顶部
@@ -348,7 +340,7 @@ struct ListenRootView: View {
     @ViewBuilder private var miniBar: some View {
         if let song = listen.current {
             HStack(spacing: 10) {
-                Button { showNowPlaying = true } label: {
+                Button { tab = .playing } label: {
                     HStack(spacing: 10) {
                         CoverImage(urlString: song.cover)
                             .frame(width: 42, height: 42)
@@ -471,6 +463,23 @@ struct ListenLibraryTab: View {
                         .lineLimit(1)
                 }
                 Spacer()
+
+                if songs.count > 1 {
+                    Button { onPick(songs[0], songs) } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 9))
+                            Text("全部播放")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(KTV.accent))
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Button { load(keyword) } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 14))
@@ -490,6 +499,24 @@ struct ListenLibraryTab: View {
         .background(KTV.bg)
         .onAppear { ensureLoaded() }
         .onChange(of: trigger) { _ in load(keyword) }
+        .overlay(alignment: .leading) {
+            // 屏幕左边缘往右滑也能回上一页
+            HStack(spacing: 0) {
+                Rectangle()
+                    .fill(Color.white.opacity(0.001))
+                    .frame(width: 12)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 20)
+                            .onEnded { v in
+                                if v.translation.width > 70 && abs(v.translation.height) < 110 {
+                                    onClose()
+                                }
+                            }
+                    )
+                Spacer(minLength: 0)
+            }
+        }
     }
 
     private var subTitle: String {
@@ -1179,148 +1206,104 @@ struct ListenNowPlaying: View {
     }
 }
 
-// MARK: - 收藏 / 最近播放 浮窗（点空白收回）
+// MARK: - 行左滑露出删除
 
-struct ListenSongListPanel: View {
-    let title: String
-    let songs: [Song]
-    let insets: EdgeInsets
-    var onClose: () -> Void
-    var onPick: (Song, [Song]) -> Void
+struct SwipeDeleteRow<Content: View>: View {
+    private let onDelete: () -> Void
+    private let content: Content
 
-    @ObservedObject private var listen = ListenStore.shared
+    @State private var dx: CGFloat = 0
+    @State private var dragBase: CGFloat?
+
+    init(onDelete: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.onDelete = onDelete
+        self.content = content()
+    }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .semibold))
+        ZStack(alignment: .trailing) {
+            if dx < -6 {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Text("删除")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.white)
-                    Text("\(songs.count) 首")
-                        .font(.system(size: 10))
-                        .foregroundColor(KTV.dim)
-                    Spacer()
-
-                    if !songs.isEmpty {
-                        Button {
-                            if let first = songs.first { onPick(first, songs) }
-                        } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 9))
-                                Text("全部播放")
-                                    .font(.system(size: 10))
-                            }
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(KTV.accent))
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Button(action: onClose) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.5))
-                    }
-                    .buttonStyle(.plain)
+                        .padding(.trailing, 18)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 10)
-
-                if songs.isEmpty {
-                    Text("这里还是空的")
-                        .font(.system(size: 11))
-                        .foregroundColor(KTV.dim)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 26)
-                } else {
-                    ScrollView {
-                        VStack(spacing: 6) {
-                            ForEach(songs) { song in
-                                ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
-                                    onPick(song, songs)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 12)
-                    }
-                    .frame(maxHeight: 420)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.82, green: 0.18, blue: 0.22)))
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.easeOut(duration: 0.16)) { dx = 0 }
+                    onDelete()
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 18).fill(KTV.panel))
-            .padding(.horizontal, 10)
-            .padding(.bottom, max(listenBottomPad(insets), 10))
+            content
+                .offset(x: dx)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 16)
+                        .onChanged { v in
+                            guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                            let base = dragBase ?? dx
+                            if dragBase == nil { dragBase = dx }
+                            dx = max(-80, min(0, base + v.translation.width))
+                        }
+                        .onEnded { v in
+                            if abs(v.translation.width) > abs(v.translation.height) {
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    dx = (dx < -36 || v.translation.width < -60) ? -80 : 0
+                                }
+                            }
+                            dragBase = nil
+                        }
+                )
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            Color.black.opacity(0.45)
-                .ignoresSafeArea()
-                .onTapGesture { onClose() }
-        )
     }
 }
 
-// MARK: - 播放列表抽屉
+// MARK: - 收藏 / 最近播放 / 播放列表 浮窗（点空白收回）
 
-struct ListenQueuePanel: View {
-    @ObservedObject private var listen = ListenStore.shared
+enum ListenPanelKind {
+    case favorites
+    case recent
+    case queue
+
+    var title: String {
+        switch self {
+        case .favorites: return "我的收藏"
+        case .recent: return "最近播放"
+        case .queue: return "播放列表"
+        }
+    }
+
+    var emptyText: String {
+        switch self {
+        case .favorites: return "还没有收藏。播放页右上角点爱心就能收藏。"
+        case .recent: return "还没听过歌。回首页搜一首。"
+        case .queue: return "列表是空的，先搜一首歌"
+        }
+    }
+}
+
+struct ListenTracksPanel: View {
+    let kind: ListenPanelKind
     let insets: EdgeInsets
     var onClose: () -> Void
+    var onPlayed: () -> Void = {}
+
+    @ObservedObject private var listen = ListenStore.shared
+
+    /// 0 原样、1 按歌名、2 按歌手
+    @State private var sortMode = 0
+    @State private var selecting = false
+    @State private var selected = Set<String>()
 
     var body: some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Text("播放列表")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white)
-                    Text("\(listen.queue.count) 首")
-                        .font(.system(size: 10))
-                        .foregroundColor(KTV.dim)
-                    Spacer()
-                    Button(action: onClose) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.5))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 10)
-
-                if listen.queue.isEmpty {
-                    Text("列表是空的，先搜一首歌")
-                        .font(.system(size: 11))
-                        .foregroundColor(KTV.dim)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 26)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            if !upcomingIdx.isEmpty {
-                                groupTitle("待播放 \(upcomingIdx.count) 首")
-                                rows(upcomingIdx)
-                            }
-                            if listen.current != nil {
-                                groupTitle("正在播放")
-                                rows([listen.index])
-                            }
-                            if !playedIdx.isEmpty {
-                                groupTitle("已播放 \(playedIdx.count) 首")
-                                rows(playedIdx)
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 12)
-                    }
-                    .frame(maxHeight: 380)
-                }
+                header
+                toolbar
+                content
             }
             .background(RoundedRectangle(cornerRadius: 18).fill(KTV.panel))
             .padding(.horizontal, 10)
@@ -1334,16 +1317,168 @@ struct ListenQueuePanel: View {
         )
     }
 
-    /// 当前这首歌之后的行号（待播放）
+    // MARK: 数据
+
+    /// 浮窗里现在要显示的整份列表
+    private var allSongs: [Song] {
+        let raw: [Song]
+        switch kind {
+        case .favorites: raw = listen.favorites
+        case .recent: raw = listen.recent
+        case .queue: raw = listen.queue
+        }
+        switch sortMode {
+        case 1: return raw.sorted { $0.title < $1.title }
+        case 2: return raw.sorted { $0.author < $1.author }
+        default: return raw
+        }
+    }
+
+    private var sortLabel: String {
+        switch sortMode {
+        case 1: return "按歌名"
+        case 2: return "按歌手"
+        default: return "原样"
+        }
+    }
+
     private var upcomingIdx: [Int] {
         guard listen.index >= 0, listen.index + 1 < listen.queue.count else { return [] }
         return Array((listen.index + 1)..<listen.queue.count)
     }
 
-    /// 当前这首歌之前的行号（已播放）
     private var playedIdx: [Int] {
         guard listen.index > 0 else { return [] }
         return Array(0..<min(listen.index, listen.queue.count))
+    }
+
+    // MARK: 头部
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Text(kind.title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.white)
+            Text("\(allSongs.count) 首")
+                .font(.system(size: 10))
+                .foregroundColor(KTV.dim)
+            Spacer()
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.5))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            if selecting {
+                chip(selected.count >= allSongs.count && !allSongs.isEmpty ? "取消全选" : "全选") {
+                    if selected.count >= allSongs.count {
+                        selected.removeAll()
+                    } else {
+                        selected = Set(allSongs.map { $0.bvid })
+                    }
+                }
+                chip("删除 \(selected.count)") { deleteSelected() }
+                    .opacity(selected.isEmpty ? 0.4 : 1)
+                Spacer()
+                chip("取消") {
+                    selecting = false
+                    selected.removeAll()
+                }
+            } else {
+                chipAccent("全部播放") { playAll() }
+                chip("排序：\(sortLabel)") {
+                    sortMode = (sortMode + 1) % 3
+                    if kind == .queue { listen.resortQueue(sortMode) }
+                }
+                chip("清空") { clearAll() }
+                    .opacity(allSongs.isEmpty ? 0.4 : 1)
+                Spacer()
+                chip("多选") { selecting = true }
+                    .opacity(allSongs.isEmpty ? 0.4 : 1)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private func chip(_ t: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(t)
+                .font(.system(size: 10))
+                .foregroundColor(.white.opacity(0.78))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Color.white.opacity(0.10)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func chipAccent(_ t: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 9))
+                Text(t)
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(KTV.accent))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 内容
+
+    @ViewBuilder private var content: some View {
+        if allSongs.isEmpty {
+            Text(kind.emptyText)
+                .font(.system(size: 11))
+                .foregroundColor(KTV.dim)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 26)
+        } else {
+            ScrollView {
+                Group {
+                    if kind == .queue {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if !upcomingIdx.isEmpty {
+                                groupTitle("待播放 \(upcomingIdx.count) 首")
+                                rowsByIndex(upcomingIdx)
+                            }
+                            if listen.current != nil {
+                                groupTitle("正在播放")
+                                rowsByIndex([listen.index])
+                            }
+                            if !playedIdx.isEmpty {
+                                groupTitle("已播放 \(playedIdx.count) 首")
+                                rowsByIndex(playedIdx)
+                            }
+                        }
+                    } else {
+                        VStack(spacing: 6) {
+                            ForEach(allSongs) { song in
+                                rowWrap(song, isCurrent: song.bvid == listen.current?.bvid) {
+                                    rowTap(song)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+            }
+            .frame(maxHeight: 420)
+        }
     }
 
     private func groupTitle(_ t: String) -> some View {
@@ -1352,14 +1487,116 @@ struct ListenQueuePanel: View {
             .foregroundColor(KTV.dim)
     }
 
-    private func rows(_ idx: [Int]) -> some View {
+    private func rowsByIndex(_ idx: [Int]) -> some View {
         VStack(spacing: 6) {
             ForEach(idx, id: \.self) { i in
-                ListenSongRow(song: listen.queue[i], isCurrent: i == listen.index) {
+                rowAt(i)
+            }
+        }
+    }
+
+    @ViewBuilder private func rowAt(_ i: Int) -> some View {
+        if i >= 0 && i < listen.queue.count {
+            rowWrap(listen.queue[i], isCurrent: i == listen.index) {
+                if selecting {
+                    toggle(listen.queue[i])
+                } else {
                     listen.playIndex(i)
+                    onClose()
+                    onPlayed()
                 }
             }
         }
+    }
+
+    @ViewBuilder private func rowWrap(_ song: Song, isCurrent: Bool, tap: @escaping () -> Void) -> some View {
+        if selecting {
+            HStack(spacing: 8) {
+                Image(systemName: selected.contains(song.bvid) ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15))
+                    .foregroundColor(selected.contains(song.bvid) ? KTV.accentFlat : Color.white.opacity(0.35))
+                    .frame(width: 18)
+                ListenSongRow(song: song, isCurrent: isCurrent, onTap: tap)
+            }
+        } else {
+            SwipeDeleteRow(onDelete: { delete(song) }) {
+                ListenSongRow(song: song, isCurrent: isCurrent, onTap: tap)
+            }
+        }
+    }
+
+    // MARK: 操作
+
+    private func rowTap(_ song: Song) {
+        if selecting {
+            toggle(song)
+        } else {
+            listen.play(song, in: allSongs)
+            onClose()
+            onPlayed()
+        }
+    }
+
+    private func toggle(_ song: Song) {
+        if selected.contains(song.bvid) {
+            selected.remove(song.bvid)
+        } else {
+            selected.insert(song.bvid)
+        }
+    }
+
+    private func playAll() {
+        guard let first = allSongs.first else { return }
+        if kind == .queue, listen.queue.count == allSongs.count,
+           let i = listen.queue.firstIndex(where: { $0.bvid == first.bvid }) {
+            listen.playIndex(i)
+        } else {
+            listen.play(first, in: allSongs)
+        }
+        onClose()
+        onPlayed()
+    }
+
+    private func delete(_ song: Song) {
+        switch kind {
+        case .favorites:
+            listen.removeFavorites([song.bvid])
+        case .recent:
+            listen.removeRecent([song.bvid])
+        case .queue:
+            if let i = listen.queue.firstIndex(where: { $0.bvid == song.bvid }) {
+                listen.removeFromQueue([i])
+            }
+        }
+        selected.remove(song.bvid)
+    }
+
+    private func deleteSelected() {
+        guard !selected.isEmpty else { return }
+        let ids = selected
+        switch kind {
+        case .favorites:
+            listen.removeFavorites(ids)
+        case .recent:
+            listen.removeRecent(ids)
+        case .queue:
+            let idxs = Set(listen.queue.enumerated()
+                .filter { ids.contains($0.element.bvid) }
+                .map { $0.offset })
+            listen.removeFromQueue(idxs)
+        }
+        selected.removeAll()
+        selecting = false
+    }
+
+    private func clearAll() {
+        switch kind {
+        case .favorites: listen.clearFavorites()
+        case .recent: listen.clearRecent()
+        case .queue: listen.clearQueue()
+        }
+        selected.removeAll()
+        selecting = false
     }
 }
 
