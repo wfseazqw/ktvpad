@@ -243,8 +243,11 @@ struct RootView: View {
         .overlay(alignment: .leading) {
             Rectangle().fill(KTV.panel).frame(width: fixedLeft).allowsHitTesting(false)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .ignoresSafeArea()
+        // 绝对锚定左上角：用 GeometryReader 的坐标原点把整页钉死在容器左上。
+        // 某些系统版本（16.4 以下没有 safeAreaRegions 开关）键盘会把可用区压矮，
+        // SwiftUI 对“固定尺寸内容 + 展开边界”会推断成居中，整页就被往上抬半屏；
+        // GeometryReader 的原点永远在左上，绕开这个推断，页面只可能被键盘盖住、不会挪。
+        .modifier(PinTopLeft())
         .onAppear {
             refreshInsets()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { refreshInsets() }
@@ -1149,5 +1152,21 @@ private struct BarPanelLayer: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// 把内容钉在容器左上角，且不吃任何安全区。
+///
+/// 为什么不用 `.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).ignoresSafeArea()`：
+/// 固定尺寸的内容放进“展开边界”的容器时，SwiftUI 会推断对齐；键盘一来可用区被压矮，
+/// 推断出来的位置就成了垂直居中，整页被抬上去半屏（iPad / iOS 15 上实测抬了 193pt，正好是 (768-381.6)/2）。
+/// GeometryReader 的原点永远在容器左上角，内容只可能超出底边，不可能被抬上去。
+struct PinTopLeft: ViewModifier {
+    func body(content: Content) -> some View {
+        GeometryReader { _ in
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .ignoresSafeArea()
     }
 }

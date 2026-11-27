@@ -390,30 +390,11 @@ private struct BannerItem {
     let image: String
 }
 
-/// 一轮拖动的手势方向：开手时定一次，全程不再改判
-private enum DragAxis: Equatable {
-    case none
-    case horizontal
-    case vertical
-}
-
-/// 诊断：横幅区域在窗口坐标里的真实 frame
-private struct CaroGeoKey: PreferenceKey {
-    static var defaultValue: CGRect = .zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
-}
-
 struct RecommendView: View {
     var onRun: (String) -> Void
     var onPick: (Song) -> Void
 
     @State private var bannerIndex = 0
-    /// 手指标尺：拖动时卡片跟着手指实时位移，松手清零
-    @State private var dragX: CGFloat = 0
-    /// 这一轮手势是横向还是纵向，开手时定一次，全程不再改判，避免中途被竖向滚动抢走后失灵
-    @State private var dragAxis: DragAxis = .none
-    /// 诊断用：横幅这块在窗口坐标里的真实位置与尺寸（横屏滑不动的取证）
-    @State private var caroGeo: CGRect = .zero
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -454,70 +435,32 @@ struct RecommendView: View {
         compact ? min(max(260, vw - 56), 340) : min(520, vw - 280)
     }
 
-    /// 越靠两边越小，当前这张满尺寸
-    private func scaleFor(_ i: Int) -> CGFloat {
-        i == bannerIndex ? 1 : 0.86
-    }
-
-    /// 顶部板块：自己算位移，不用 ScrollView，横屏竖屏都能拖
+    /// 顶部板块：系统原生横向分页（底层是真的横向滚动视图），横竖屏走同一套系统行为，
+    /// 不再靠 SwiftUI 手势去和页面竖向滚动抢优先级
     private var carousel: some View {
         VStack(spacing: 8) {
             GeometryReader { geo in
                 let vw = geo.size.width
                 let cw = cardWidth(vw)
-                let spacing: CGFloat = 12
-                let step = cw + spacing
-                let sideInset = max(0, (vw - cw) / 2)
 
-                ZStack(alignment: .leading) {
-                    HStack(spacing: spacing) {
-                        ForEach(banners.indices, id: \.self) { i in
-                            BannerCard(title: banners[i].title,
-                                       subtitle: banners[i].subtitle,
-                                       image: banners[i].image) { onRun(banners[i].keyword) }
-                                .frame(width: cw, height: cardHeight)
-                                .scaleEffect(scaleFor(i))
-                        }
+                BannerPager(banners: banners,
+                            compact: compact,
+                            cardWidth: cw,
+                            cardHeight: cardHeight,
+                            sideInset: max(0, (vw - cw) / 2),
+                            spacing: 12,
+                            index: $bannerIndex,
+                            onSelect: { onRun($0.keyword) })
+                    .frame(height: cardHeight)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .overlay(alignment: .leading) {
+                        if !compact { arrow(-1) }
                     }
-                    .offset(x: sideInset - CGFloat(bannerIndex) * step + dragX)
-                }
-                .frame(width: vw, alignment: .leading)
-                .clipped()
-                .contentShape(Rectangle())
-                // 用 simultaneousGesture：竖向页面滚动照常，横向拖动也不会被它中途掐断
-                .simultaneousGesture(dragGesture(step: step))
-                // 诊断：手指落在这块区域但没滑动，也记一笔，用来区分“手没送到”还是“手势没接住”
-                .simultaneousGesture(TapGesture().onEnded {
-                    if KTVDiag.on {
-                        KTVLog.add(String(format: "CARO tap geo=(%.0f,%.0f,%.0f,%.0f) vb=(%.0f,%.0f)",
-                                          caroGeo.minX, caroGeo.minY, caroGeo.width, caroGeo.height,
-                                          UIScreen.main.bounds.width, UIScreen.main.bounds.height))
+                    .overlay(alignment: .trailing) {
+                        if !compact { arrow(1) }
                     }
-                })
-                .background(
-                    GeometryReader { g in
-                        Color.clear.preference(key: CaroGeoKey.self, value: g.frame(in: .global))
-                    }
-                )
-                .overlay(alignment: .leading) {
-                    if !compact { arrow(-1) }
-                }
-                .overlay(alignment: .trailing) {
-                    if !compact { arrow(1) }
-                }
             }
             .frame(height: cardHeight + 12)
-            .onPreferenceChange(CaroGeoKey.self) { r in
-                guard abs(r.minY - caroGeo.minY) > 0.5 || abs(r.minX - caroGeo.minX) > 0.5
-                        || abs(r.width - caroGeo.width) > 0.5 || abs(r.height - caroGeo.height) > 0.5 else { return }
-                caroGeo = r
-                if KTVDiag.on {
-                    KTVLog.add(String(format: "CARO geo x=%.0f y=%.0f w=%.0f h=%.0f vw=%.0f cw=%.0f step=%.0f compact=%d screen=(%.0f,%.0f)",
-                                      r.minX, r.minY, r.width, r.height, r.width, cardWidth(r.width),
-                                      cardWidth(r.width) + 12, compact ? 1 : 0,
-                                      UIScreen.main.bounds.width, UIScreen.main.bounds.height))
-                }
-            }
 
             HStack(spacing: 6) {
                 ForEach(banners.indices, id: \.self) { i in
@@ -526,7 +469,6 @@ struct RecommendView: View {
                         .frame(width: i == bannerIndex ? 18 : 6, height: 3)
                         .onTapGesture {
                             withAnimation(.easeOut(duration: 0.3)) {
-                                dragX = 0
                                 bannerIndex = i
                             }
                         }
@@ -535,64 +477,11 @@ struct RecommendView: View {
         }
     }
 
-    private func dragGesture(step: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 6)
-            .onChanged { v in
-                let dx = v.translation.width
-                let dy = v.translation.height
-                if dragAxis == .none {
-                    if KTVDiag.on {
-                        KTVLog.add(String(format: "CARO drag start=(%.0f,%.0f) dx=%.0f dy=%.0f geo=(%.0f,%.0f,%.0f,%.0f) screen=(%.0f,%.0f)",
-                                          v.startLocation.x, v.startLocation.y, dx, dy,
-                                          caroGeo.minX, caroGeo.minY, caroGeo.width, caroGeo.height,
-                                          UIScreen.main.bounds.width, UIScreen.main.bounds.height))
-                    }
-                    if abs(dx) > abs(dy) + 4 { dragAxis = .horizontal }
-                    else if abs(dy) > abs(dx) + 4 { dragAxis = .vertical }
-                    else { return }
-                }
-                guard dragAxis == .horizontal else { return }
-                dragX = rubberBanded(dx, step: step)
-            }
-            .onEnded { v in
-                let axis = dragAxis
-                dragAxis = .none
-                guard axis == .horizontal else {
-                    if dragX != 0 {
-                        withAnimation(.easeOut(duration: 0.2)) { dragX = 0 }
-                    }
-                    return
-                }
-                var target = bannerIndex
-                let moved = v.predictedEndTranslation.width
-                if moved < -step * 0.25 { target += 1 }
-                else if moved > step * 0.25 { target -= 1 }
-                target = min(max(target, 0), banners.count - 1)
-                // 位移和页码在同一个动画里收尾，不再先瞬间归零再翻页（那样会顿一下）
-                withAnimation(.easeOut(duration: 0.3)) {
-                    dragX = 0
-                    bannerIndex = target
-                }
-            }
-    }
-
-    /// 拖动位移：中间区域 1:1 跟手；到第一张再往右 / 最后一张再往左，用阻尼拉一下再弹回，不至于完全没反应
-    private func rubberBanded(_ dx: CGFloat, step: CGFloat) -> CGFloat {
-        if dx > 0 && bannerIndex == 0 {
-            return min(dx * 0.22, step * 0.3)
-        }
-        if dx < 0 && bannerIndex == banners.count - 1 {
-            return max(dx * 0.22, -step * 0.3)
-        }
-        return max(-step, min(step, dx))
-    }
-
     private func arrow(_ dir: Int) -> some View {
         let enabled = dir < 0 ? bannerIndex > 0 : bannerIndex < banners.count - 1
         return Button {
             let target = min(max(bannerIndex + dir, 0), banners.count - 1)
             withAnimation(.easeOut(duration: 0.3)) {
-                dragX = 0
                 bannerIndex = target
             }
         } label: {
@@ -610,9 +499,9 @@ struct BannerCard: View {
     let title: String
     let subtitle: String
     let image: String
+    /// 卡片现在是被 hosted 在横向滚动容器里渲染的，环境里的 sizeClass 拿不准，字号由外面直接给
+    let compact: Bool
     var action: () -> Void
-
-    @Environment(\.horizontalSizeClass) private var hSize
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -624,7 +513,7 @@ struct BannerCard: View {
                            startPoint: .bottom, endPoint: .top)
             VStack(alignment: .leading, spacing: 6) {
                 Text(title)
-                    .font(.system(size: hSize == .compact ? 20 : 28, weight: .heavy))
+                    .font(.system(size: compact ? 20 : 28, weight: .heavy))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .foregroundColor(.white)
@@ -639,6 +528,147 @@ struct BannerCard: View {
         .contentShape(Rectangle())
         // 不用 Button：Button 会跟外层横向拖动手势抢触摸，横屏时就是这么被锁住的
         .onTapGesture { action() }
+    }
+}
+
+/// 系统原生的横向分页容器。
+///
+/// 之前是“自己算位移 + SwiftUI DragGesture”，那个手势争不过页面的竖向滚动——
+/// 手机横屏上整块区域都划不动（点得着、拖不进手势）。这里换成真正的横向 `UIScrollView`：
+/// 横向和竖向交给系统按方向各自仲裁，横屏、竖屏、iPad 走的是同一套系统行为。
+private struct BannerPager: UIViewRepresentable {
+    let banners: [BannerItem]
+    let compact: Bool
+    let cardWidth: CGFloat
+    let cardHeight: CGFloat
+    let sideInset: CGFloat
+    let spacing: CGFloat
+    @Binding var index: Int
+    var onSelect: (BannerItem) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        var parent: BannerPager
+        let host = UIHostingController(rootView: AnyView(EmptyView()))
+        private var writing = false
+
+        init(_ parent: BannerPager) {
+            self.parent = parent
+            super.init()
+            host.view.backgroundColor = .clear
+            host.view.translatesAutoresizingMaskIntoConstraints = true
+            host.view.autoresizingMask = []
+            host.view.insetsLayoutMarginsFromSafeArea = false
+            if #available(iOS 16.4, *) {
+                host.safeAreaRegions = []
+            }
+        }
+
+        var step: CGFloat { parent.cardWidth + parent.spacing }
+
+        var contentWidth: CGFloat {
+            parent.sideInset * 2
+                + parent.cardWidth * CGFloat(parent.banners.count)
+                + parent.spacing * CGFloat(max(0, parent.banners.count - 1))
+        }
+
+        var maxOffset: CGFloat { max(0, CGFloat(max(0, parent.banners.count - 1)) * step) }
+
+        func buildRoot() -> AnyView {
+            let banners = parent.banners
+            let compact = parent.compact
+            let cw = parent.cardWidth
+            let ch = parent.cardHeight
+            let inset = parent.sideInset
+            let spacing = parent.spacing
+            let current = parent.index
+            let onSelect = parent.onSelect
+            return AnyView(
+                HStack(spacing: spacing) {
+                    ForEach(banners.indices, id: \.self) { i in
+                        BannerCard(title: banners[i].title,
+                                   subtitle: banners[i].subtitle,
+                                   image: banners[i].image,
+                                   compact: compact) { onSelect(banners[i]) }
+                            .frame(width: cw, height: ch)
+                            .scaleEffect(i == current ? 1 : 0.86)
+                    }
+                }
+                .padding(.horizontal, inset)
+            )
+        }
+
+        func scrollViewDidScroll(_ sv: UIScrollView) {
+            guard !writing, step > 0, !parent.banners.isEmpty else { return }
+            let idx = max(0, min(parent.banners.count - 1, Int((sv.contentOffset.x / step).rounded())))
+            guard idx != parent.index else { return }
+            writing = true
+            DispatchQueue.main.async {
+                self.parent.index = idx
+                self.writing = false
+            }
+        }
+
+        func scrollViewWillBeginDragging(_ sv: UIScrollView) {
+            guard KTVDiag.on else { return }
+            KTVLog.add(String(format: "PAGER drag begin offset=%.0f step=%.0f bounds=(%.0f,%.0f) screen=(%.0f,%.0f)",
+                              sv.contentOffset.x, step, sv.bounds.width, sv.bounds.height,
+                              UIScreen.main.bounds.width, UIScreen.main.bounds.height))
+        }
+
+        func scrollViewWillEndDragging(_ sv: UIScrollView,
+                                       withVelocity velocity: CGPoint,
+                                       targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+            guard step > 0 else { return }
+            let snapped = min(max(0, (targetContentOffset.pointee.x / step).rounded() * step), maxOffset)
+            targetContentOffset.pointee = CGPoint(x: snapped, y: 0)
+            guard KTVDiag.on else { return }
+            KTVLog.add(String(format: "PAGER end v=%.0f snap=%.0f", velocity.x, snapped))
+        }
+    }
+
+    func makeUIView(context: Context) -> UIScrollView {
+        let c = context.coordinator
+        let sv = UIScrollView()
+        sv.showsHorizontalScrollIndicator = false
+        sv.showsVerticalScrollIndicator = false
+        sv.alwaysBounceHorizontal = true
+        sv.alwaysBounceVertical = false
+        sv.contentInsetAdjustmentBehavior = .never
+        sv.decelerationRate = .fast
+        sv.backgroundColor = .clear
+        sv.delegate = c
+
+        c.host.rootView = c.buildRoot()
+        let size = CGSize(width: c.contentWidth, height: cardHeight)
+        c.host.view.frame = CGRect(origin: .zero, size: size)
+        sv.addSubview(c.host.view)
+        sv.contentSize = size
+        sv.contentOffset = CGPoint(x: min(CGFloat(index) * c.step, c.maxOffset), y: 0)
+        return sv
+    }
+
+    func updateUIView(_ sv: UIScrollView, context: Context) {
+        let c = context.coordinator
+        c.parent = self
+        c.host.rootView = c.buildRoot()
+
+        let size = CGSize(width: c.contentWidth, height: cardHeight)
+        if abs(sv.contentSize.width - size.width) > 0.5 || abs(sv.contentSize.height - size.height) > 0.5 {
+            sv.contentSize = size
+            c.host.view.frame = CGRect(origin: .zero, size: size)
+            if sv.contentOffset.x > c.maxOffset {
+                sv.contentOffset = CGPoint(x: c.maxOffset, y: 0)
+            }
+        }
+
+        // 页码被外面改（点圆点、点箭头）时，滚到对应那一页
+        guard !sv.isDragging, !sv.isDecelerating else { return }
+        let target = min(CGFloat(index) * c.step, c.maxOffset)
+        if abs(sv.contentOffset.x - target) > 1 {
+            sv.setContentOffset(CGPoint(x: target, y: 0), animated: true)
+        }
     }
 }
 
