@@ -176,14 +176,6 @@ struct ListenRootView: View {
                     .foregroundColor(KTV.dim)
             }
             Spacer()
-            Button { showSettings = true } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 15))
-                    .foregroundColor(.white.opacity(0.75))
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
-            }
-            .buttonStyle(.plain)
         }
     }
 
@@ -603,6 +595,14 @@ struct ListenMineTab: View {
                     .foregroundColor(KTV.dim)
             }
             Spacer()
+            Button(action: onOpenSettings) {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 15))
+                    .foregroundColor(.white.opacity(0.75))
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.white.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
         }
         .padding(.top, 4)
     }
@@ -631,7 +631,6 @@ struct ListenMineTab: View {
     private var entries: some View {
         VStack(spacing: 6) {
             entry("播放列表", "list.bullet", onOpenQueue)
-            entry("设置", "gearshape.fill", onOpenSettings)
         }
     }
 
@@ -880,6 +879,8 @@ struct ListenNowPlaying: View {
                 .foregroundColor(.white)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
+                // 不管歌名是一行还是两行，这里都占满两行的位置：下面进度条和按键就钉住不动了
+                .frame(height: compact ? 46 : 56)
             Text(song.author)
                 .font(.system(size: 12))
                 .foregroundColor(KTV.dim)
