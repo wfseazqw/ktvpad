@@ -168,11 +168,14 @@ final class KTVRootController: UIViewController {
             let tx = t.m41
             let ty = t.m42
             let moved = abs(tx) > 0.5 || abs(ty) > 0.5
-            if moved || depth <= 2 {
+            // bounds.origin 是另一条看不见的位移通道：位置不变、画的内容整体偏了
+            let shiftedBounds = abs(b.origin.x) > 0.5 || abs(b.origin.y) > 0.5
+            if moved || shiftedBounds || depth <= 2 {
                 lines += 1
-                KTVLog.add(String(format: "LAYER %@ d%d %@ pos=(%.1f,%.1f) b=(%.1f,%.1f) t=(%.1f,%.1f)",
+                KTVLog.add(String(format: "LAYER %@ d%d %@ pos=(%.1f,%.1f) b=(%.1f,%.1f) bo=(%.1f,%.1f) t=(%.1f,%.1f)",
                                   tag, depth, String(describing: type(of: layer)),
-                                  p.x, p.y, b.width, b.height, tx, ty))
+                                  p.x, p.y, b.width, b.height,
+                                  b.origin.x, b.origin.y, tx, ty))
             }
             if moved, resetTranslation {
                 layer.transform = CATransform3DIdentity
