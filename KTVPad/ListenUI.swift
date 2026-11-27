@@ -21,7 +21,7 @@ struct AppRootView: View {
 
 enum ListenTab: String, CaseIterable, Identifiable {
     case home = "首页"
-    case library = "列表"
+    case playing = "播放"
     case mine = "我的"
 
     var id: String { rawValue }
@@ -29,7 +29,7 @@ enum ListenTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .home: return "house.fill"
-        case .library: return "list.bullet.rectangle"
+        case .playing: return "play.circle.fill"
         case .mine: return "person.crop.circle.fill"
         }
     }
@@ -45,6 +45,7 @@ struct ListenRootView: View {
     @State private var query = ""
     @State private var libraryKeyword = "热歌"
     @State private var searchTick = 0
+    @State private var showList = false
     @State private var showNowPlaying = false
     @State private var showSettings = false
     @State private var showQueue = false
@@ -63,6 +64,13 @@ struct ListenRootView: View {
                 miniBar
                     .padding(.horizontal, 12)
                 tabBar
+            }
+
+            if showList {
+                ListenLibraryTab(insets: insets, keyword: libraryKeyword, trigger: searchTick, onClose: { showList = false }) { song, list in
+                    listen.play(song, in: list)
+                    showNowPlaying = true
+                }
             }
 
             if showNowPlaying {
@@ -93,13 +101,8 @@ struct ListenRootView: View {
 
     @ViewBuilder private var tabContent: some View {
         switch tab {
-        case .home:
+        case .home, .playing:
             homeScroll
-        case .library:
-            ListenLibraryTab(insets: insets, keyword: libraryKeyword, trigger: searchTick) { song, list in
-                listen.play(song, in: list)
-                showNowPlaying = true
-            }
         case .mine:
             ListenMineTab(insets: insets,
                           onOpenQueue: { showQueue = true },
@@ -137,7 +140,7 @@ struct ListenRootView: View {
     private var tabBar: some View {
         HStack(spacing: 0) {
             ForEach(ListenTab.allCases) { t in
-                Button { tab = t } label: {
+                Button { pickTab(t) } label: {
                     VStack(spacing: 3) {
                         Image(systemName: t.icon)
                             .font(.system(size: 17))
@@ -161,6 +164,15 @@ struct ListenRootView: View {
                 .frame(height: 1),
             alignment: .top
         )
+    }
+
+    /// 首页 / 我的 切板块；中间的“播放”不切板块，直接开播放页
+    private func pickTab(_ t: ListenTab) {
+        if t == .playing {
+            showNowPlaying = true
+        } else {
+            tab = t
+        }
     }
 
     // MARK: 顶部
@@ -406,11 +418,11 @@ struct ListenRootView: View {
             .foregroundColor(.white)
     }
 
-    /// 点快捷词、推荐卡片、榜单，或者用搜索框搜：都切到“列表”板块去列歌
+    /// 点快捷词、推荐卡片、榜单，或者用搜索框搜：都打开“歌曲列表”页去列歌
     private func openList(_ kw: String) {
         libraryKeyword = kw
         searchTick += 1
-        tab = .library
+        showList = true
     }
 
     private func submit() {
@@ -430,6 +442,7 @@ struct ListenLibraryTab: View {
     let insets: EdgeInsets
     let keyword: String
     let trigger: Int
+    var onClose: () -> Void
     var onPick: (Song, [Song]) -> Void
 
     @ObservedObject private var listen = ListenStore.shared
@@ -440,6 +453,13 @@ struct ListenLibraryTab: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 10) {
+                Button(action: onClose) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.85))
+                }
+                .buttonStyle(.plain)
+
                 VStack(alignment: .leading, spacing: 2) {
                     Text("歌曲列表")
                         .font(.system(size: 22, weight: .heavy))
@@ -465,6 +485,8 @@ struct ListenLibraryTab: View {
 
             listArea
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(KTV.bg)
         .onAppear { ensureLoaded() }
         .onChange(of: trigger) { _ in load(keyword) }
     }
@@ -559,6 +581,7 @@ struct ListenMineTab: View {
                 profile
                 stats
                 entries
+                favoritesBlock
                 recentAll
                 Text("版本 \(versionText)")
                     .font(.system(size: 10))
@@ -609,6 +632,7 @@ struct ListenMineTab: View {
 
     private var stats: some View {
         HStack(spacing: 10) {
+            statCell("\(listen.favorites.count)", "收藏")
             statCell("\(listen.recent.count)", "最近播放")
             statCell("\(listen.queue.count)", "播放列表")
         }
@@ -654,6 +678,28 @@ struct ListenMineTab: View {
             .background(RoundedRectangle(cornerRadius: 12).fill(KTV.card))
         }
         .buttonStyle(.plain)
+    }
+
+    private var favoritesBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("我的收藏")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.white)
+            if listen.favorites.isEmpty {
+                Text("还没有收藏。播放页右上角点爱心就能收藏。")
+                    .font(.system(size: 11))
+                    .foregroundColor(KTV.dim)
+                    .padding(.vertical, 8)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(listen.favorites) { song in
+                        ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
+                            onPick(song, listen.favorites)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private var recentAll: some View {
@@ -735,6 +781,7 @@ struct ListenNowPlaying: View {
     var onClose: () -> Void
 
     @State private var spin = false
+    @State private var showLyrics = false
     @State private var dragRatio: Double?
     @State private var insets = EdgeInsets()
 
@@ -746,7 +793,11 @@ struct ListenNowPlaying: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 if let song = listen.current {
-                    disc(song)
+                    if showLyrics {
+                        lyricsPanel(song)
+                    } else {
+                        disc(song)
+                    }
                     info(song)
                     progressBar
                     controls
@@ -786,6 +837,12 @@ struct ListenNowPlaying: View {
         .onChange(of: listen.isPlaying) { playing in
             spin = playing && listen.current != nil
         }
+    }
+
+    /// 当前这首是不是已经收藏了
+    private var currentIsFavorite: Bool {
+        guard let song = listen.current else { return false }
+        return listen.isFavorite(song)
     }
 
     /// 屏幕左边缘往右滑也能返回（跟返回键是两条路，随便哪条都行）
@@ -840,7 +897,28 @@ struct ListenNowPlaying: View {
             }
             .buttonStyle(.plain)
 
+            // 左边：歌词
+            Button { showLyrics.toggle() } label: {
+                Image(systemName: "text.alignleft")
+                    .font(.system(size: 15))
+                    .foregroundColor(showLyrics ? KTV.accentFlat : Color.white.opacity(0.85))
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.white.opacity(0.14)))
+            }
+            .buttonStyle(.plain)
+
             Spacer()
+
+            Button {
+                if let song = listen.current { listen.toggleFavorite(song) }
+            } label: {
+                Image(systemName: currentIsFavorite ? "heart.fill" : "heart")
+                    .font(.system(size: 15))
+                    .foregroundColor(currentIsFavorite ? KTV.accentFlat : Color.white.opacity(0.85))
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.white.opacity(0.14)))
+            }
+            .buttonStyle(.plain)
 
             Button { showQueue = true } label: {
                 Image(systemName: "list.bullet")
@@ -869,6 +947,40 @@ struct ListenNowPlaying: View {
         .rotationEffect(.degrees(spin ? 360 : 0))
         .animation(spin ? Animation.linear(duration: 26).repeatForever(autoreverses: false) : .default,
                    value: spin)
+        .padding(.top, 10)
+    }
+
+    /// 点歌词键：碟面换成歌词区，播放按钮和进度还在下面
+    private func lyricsPanel(_ song: Song) -> some View {
+        let h: CGFloat = compact ? 220 : 300
+        return VStack(spacing: 8) {
+            Text("歌词")
+                .font(.system(size: 11))
+                .foregroundColor(.white.opacity(0.45))
+            ScrollView {
+                VStack(spacing: 10) {
+                    Text("《\(song.title)》")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.white.opacity(0.80))
+                        .multilineTextAlignment(.center)
+                    Text("这首歌还没有歌词")
+                        .font(.system(size: 12))
+                        .foregroundColor(.white.opacity(0.55))
+                    Text("歌词源还没接上，接上之后这里会跟着播放逐句滚。")
+                        .font(.system(size: 10))
+                        .foregroundColor(KTV.dim)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 10)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
+        .frame(height: h)
+        .background(RoundedRectangle(cornerRadius: 18).fill(Color.black.opacity(0.30)))
         .padding(.top, 10)
     }
 
@@ -1017,11 +1129,18 @@ struct ListenQueuePanel: View {
                         .padding(.vertical, 26)
                 } else {
                     ScrollView {
-                        VStack(spacing: 6) {
-                            ForEach(Array(listen.queue.enumerated()), id: \.element.id) { i, song in
-                                ListenSongRow(song: song, isCurrent: i == listen.index) {
-                                    listen.playIndex(i)
-                                }
+                        VStack(alignment: .leading, spacing: 12) {
+                            if !upcomingIdx.isEmpty {
+                                groupTitle("待播放 \(upcomingIdx.count) 首")
+                                rows(upcomingIdx)
+                            }
+                            if listen.current != nil {
+                                groupTitle("正在播放")
+                                rows([listen.index])
+                            }
+                            if !playedIdx.isEmpty {
+                                groupTitle("已播放 \(playedIdx.count) 首")
+                                rows(playedIdx)
                             }
                         }
                         .padding(.horizontal, 12)
@@ -1040,6 +1159,34 @@ struct ListenQueuePanel: View {
                 .ignoresSafeArea()
                 .onTapGesture { onClose() }
         )
+    }
+
+    /// 当前这首歌之后的行号（待播放）
+    private var upcomingIdx: [Int] {
+        guard listen.index >= 0, listen.index + 1 < listen.queue.count else { return [] }
+        return Array((listen.index + 1)..<listen.queue.count)
+    }
+
+    /// 当前这首歌之前的行号（已播放）
+    private var playedIdx: [Int] {
+        guard listen.index > 0 else { return [] }
+        return Array(0..<min(listen.index, listen.queue.count))
+    }
+
+    private func groupTitle(_ t: String) -> some View {
+        Text(t)
+            .font(.system(size: 11))
+            .foregroundColor(KTV.dim)
+    }
+
+    private func rows(_ idx: [Int]) -> some View {
+        VStack(spacing: 6) {
+            ForEach(idx, id: \.self) { i in
+                ListenSongRow(song: listen.queue[i], isCurrent: i == listen.index) {
+                    listen.playIndex(i)
+                }
+            }
+        }
     }
 }
 

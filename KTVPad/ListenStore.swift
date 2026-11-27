@@ -16,9 +16,12 @@ final class ListenStore: ObservableObject {
     @Published var status: String = ""
     @Published var loading: Bool = false
     @Published var recent: [Song] = []
+    /// 收藏（点爱心加进来），存在 ktv.listen.favorites
+    @Published var favorites: [Song] = []
 
     private let player = ListenPlayer()
     private let recentKey = "ktv.listen.recent"
+    private let favKey = "ktv.listen.favorites"
     private var playToken = UUID()
     /// 这一首已经试过“回落本地音轨”了没有，避免来回重试
     private var fallbackTried = false
@@ -30,6 +33,7 @@ final class ListenStore: ObservableObject {
 
     init() {
         recent = ListenStore.loadRecent()
+        favorites = ListenStore.loadFavorites()
         player.onProgress = { [weak self] cur, dur in
             guard let self = self else { return }
             self.progress = cur
@@ -175,6 +179,30 @@ final class ListenStore: ObservableObject {
         if let data = try? JSONEncoder().encode(recent) {
             UserDefaults.standard.set(data, forKey: recentKey)
         }
+    }
+
+    // MARK: - 收藏
+
+    func isFavorite(_ song: Song) -> Bool {
+        favorites.contains { $0.bvid == song.bvid }
+    }
+
+    func toggleFavorite(_ song: Song) {
+        if favorites.contains(where: { $0.bvid == song.bvid }) {
+            favorites.removeAll { $0.bvid == song.bvid }
+        } else {
+            favorites.insert(song, at: 0)
+            if favorites.count > 200 { favorites = Array(favorites.prefix(200)) }
+        }
+        if let data = try? JSONEncoder().encode(favorites) {
+            UserDefaults.standard.set(data, forKey: favKey)
+        }
+    }
+
+    static func loadFavorites() -> [Song] {
+        guard let data = UserDefaults.standard.data(forKey: "ktv.listen.favorites"),
+              let songs = try? JSONDecoder().decode([Song].self, from: data) else { return [] }
+        return songs
     }
 
     static func loadRecent() -> [Song] {
