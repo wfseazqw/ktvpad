@@ -166,7 +166,7 @@ final class KTVRootController: UIViewController {
             KTVLog.add(String(format: "WIN %@ frame=(%.1f,%.1f,%.1f,%.1f) center=(%.1f,%.1f) t=(%.2f,%.2f) bo=(%.1f,%.1f) level=%.1f hidden=%d",
                               tag, w.frame.origin.x, w.frame.origin.y, w.frame.width, w.frame.height,
                               w.center.x, w.center.y, w.transform.tx, w.transform.ty,
-                              w.bounds.origin.x, w.bounds.origin.y, w.windowLevel, w.isHidden ? 1 : 0))
+                              w.bounds.origin.x, w.bounds.origin.y, Double(w.windowLevel.rawValue), w.isHidden ? 1 : 0))
             KTVLog.add(String(format: "SCREEN %@ bounds=(%.1f,%.1f,%.1f,%.1f) scale=%.2f",
                               tag, UIScreen.main.bounds.origin.x, UIScreen.main.bounds.origin.y,
                               UIScreen.main.bounds.width, UIScreen.main.bounds.height,
