@@ -43,6 +43,16 @@ final class KTVRootController: UIViewController {
         host.view.translatesAutoresizingMaskIntoConstraints = true
         host.view.insetsLayoutMarginsFromSafeArea = false
         host.view.frame = view.bounds
+
+        // 根治键盘避让：UIHostingController 从 iOS 14 起就把“键盘占据的区域”当成自己视图的安全区加进去，
+        // 所以 RootView 里视图级别的 .ignoresSafeArea(.keyboard) 压不住它（全网公认的老坑）。
+        // iOS 16.4 起苹果给了官方开关 safeAreaRegions：清空它，SwiftUI 的布局系统里就不存在任何安全区，
+        // 键盘弹起时也就没有“被压小再挪”的事。
+        // 连 .container 一起去掉：布局已经完全由我们自己接管（pinHost 把 host.view 钉满窗口），
+        // RootView 里的 fixedTop/Bottom/Left/Right 是从 UIKit 窗口安全区自己算的，不依赖 SwiftUI 的 container 区。
+        if #available(iOS 16.4, *) {
+            host.safeAreaRegions = []
+        }
         addChild(host)
         view.addSubview(host.view)
         host.didMove(toParent: self)
