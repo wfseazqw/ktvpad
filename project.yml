@@ -35,8 +35,8 @@ targets:
       properties:
         CFBundleDisplayName: 随心K
         CFBundleName: KTVPad
-        CFBundleShortVersionString: "1.12.12"
-        CFBundleVersion: "65"
+        CFBundleShortVersionString: "1.12.13"
+        CFBundleVersion: "66"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIViewControllerBasedStatusBarAppearance: false

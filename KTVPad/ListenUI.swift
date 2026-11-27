@@ -1,0 +1,829 @@
+import SwiftUI
+import UIKit
+
+// MARK: - 根视图分流
+
+/// 按设置里的模式分流：K 歌一套（RootView）、听歌一套（ListenRootView）。
+/// 两套各是各的视图树，互不共享；切换时只换这一层，各自的播放器各自停。
+struct AppRootView: View {
+    @EnvironmentObject var store: QueueStore
+
+    var body: some View {
+        if store.listenMode {
+            ListenRootView()
+        } else {
+            RootView()
+        }
+    }
+}
+
+// MARK: - 歌单/搜索请求
+
+struct ListenListRequest: Identifiable, Equatable {
+    let id = UUID()
+    let title: String
+    let keyword: String
+}
+
+// MARK: - 听歌模式首页
+
+struct ListenRootView: View {
+    @EnvironmentObject var store: QueueStore
+    @ObservedObject private var listen = ListenStore.shared
+
+    @State private var query = ""
+    @State private var listRequest: ListenListRequest?
+    @State private var showNowPlaying = false
+    @State private var showSettings = false
+    @State private var showQueue = false
+    @State private var insets = EdgeInsets(top: 20, leading: 0, bottom: 20, trailing: 0)
+
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
+
+    private let quickWords = ["热歌", "华语", "经典老歌", "情歌", "DJ", "新年"]
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            KTV.bg.ignoresSafeArea()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    header
+                    searchBox
+                    chips
+                    recommendRow
+                    rankBlock
+                    recentBlock
+                    if !listen.status.isEmpty {
+                        Text(listen.status)
+                            .font(.system(size: 11))
+                            .foregroundColor(Color(red: 1.0, green: 0.65, blue: 0.35))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 2)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, insets.top + 8)
+                .padding(.bottom, 118)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            VStack {
+                Spacer()
+                miniBar
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, max(insets.bottom, 10))
+            }
+
+            if let req = listRequest {
+                ListenListPage(request: req, insets: insets, onClose: { listRequest = nil }) { song, all in
+                    listen.play(song, in: all)
+                    showNowPlaying = true
+                }
+            }
+
+            if showNowPlaying {
+                ListenNowPlaying(showQueue: $showQueue, onClose: { showNowPlaying = false })
+            }
+
+            if showQueue {
+                ListenQueuePanel(insets: insets, onClose: { showQueue = false })
+            }
+        }
+        .onAppear { refreshInsets() }
+        .onChange(of: showSettings) { open in
+            if !open { refreshInsets() }
+        }
+        .onChange(of: store.listenMode) { on in
+            if !on { listen.stop() }
+        }
+        .fullScreenCover(isPresented: $showSettings) {
+            SettingsView()
+                .environmentObject(store)
+                .preferredColorScheme(.dark)
+        }
+    }
+
+    // MARK: 顶部
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("随心K")
+                    .font(.system(size: 22, weight: .heavy))
+                    .foregroundColor(.white)
+                Text("听歌模式 · 只放纯音频")
+                    .font(.system(size: 11))
+                    .foregroundColor(KTV.dim)
+            }
+            Spacer()
+            Button { showSettings = true } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 15))
+                    .foregroundColor(.white.opacity(0.75))
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.white.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var searchBox: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13))
+                .foregroundColor(KTV.dim)
+            TextField("搜歌名、歌手", text: $query, onCommit: { submit() })
+                .font(.system(size: 13))
+                .foregroundColor(.white)
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundColor(KTV.dim)
+                }
+                .buttonStyle(.plain)
+            }
+            Button { submit() } label: {
+                Text("搜索")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(KTV.accent))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 12).fill(KTV.card))
+    }
+
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(quickWords, id: \.self) { w in
+                    Button { listRequest = ListenListRequest(title: w, keyword: w) } label: {
+                        Text(w)
+                            .font(.system(size: 12))
+                            .foregroundColor(.white.opacity(0.8))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(Color.white.opacity(0.07)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // MARK: 推荐歌单
+
+    private var recommendRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("推荐歌单")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(ListenCardData.all) { card in
+                        Button { listRequest = ListenListRequest(title: card.title, keyword: card.keyword) } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ZStack(alignment: .bottomLeading) {
+                                    LinearGradient(colors: card.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    Text(card.mark)
+                                        .font(.system(size: 26, weight: .heavy))
+                                        .foregroundColor(.white.opacity(0.9))
+                                        .padding(12)
+                                }
+                                .frame(width: compact ? 132 : 168, height: compact ? 92 : 116)
+                                .cornerRadius(12)
+
+                                Text(card.title)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                                Text(card.sub)
+                                    .font(.system(size: 10))
+                                    .foregroundColor(KTV.dim)
+                                    .lineLimit(1)
+                            }
+                            .frame(width: compact ? 132 : 168, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: 排行榜
+
+    private var rankBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("排行榜")
+            VStack(spacing: 6) {
+                ForEach(ListenCardData.rank) { r in
+                    Button { listRequest = ListenListRequest(title: r.title, keyword: r.keyword) } label: {
+                        HStack(spacing: 10) {
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(LinearGradient(colors: r.colors, startPoint: .top, endPoint: .bottom))
+                                .frame(width: 34, height: 34)
+                                .overlay(
+                                    Text(r.mark)
+                                        .font(.system(size: 14, weight: .heavy))
+                                        .foregroundColor(.white.opacity(0.9))
+                                )
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(r.title)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundColor(.white)
+                                Text(r.sub)
+                                    .font(.system(size: 10))
+                                    .foregroundColor(KTV.dim)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11))
+                                .foregroundColor(.white.opacity(0.3))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(KTV.card))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // MARK: 最近播放
+
+    private var recentBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("最近播放")
+            if listen.recent.isEmpty {
+                Text("还没有播放记录。上面搜一首，点开就听。")
+                    .font(.system(size: 11))
+                    .foregroundColor(KTV.dim)
+                    .padding(.vertical, 8)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(Array(listen.recent.prefix(8))) { song in
+                        ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
+                            let list = Array(listen.recent.prefix(8))
+                            listen.play(song, in: list)
+                            showNowPlaying = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: 底部迷你播放条
+
+    @ViewBuilder private var miniBar: some View {
+        if let song = listen.current {
+            HStack(spacing: 10) {
+                Button { showNowPlaying = true } label: {
+                    HStack(spacing: 10) {
+                        CoverImage(urlString: song.cover)
+                            .frame(width: 42, height: 42)
+                            .clipShape(RoundedRectangle(cornerRadius: 21))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(song.title)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                            Text(song.author)
+                                .font(.system(size: 10))
+                                .foregroundColor(KTV.dim)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 4)
+
+                Button { listen.toggle() } label: {
+                    Image(systemName: listen.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 16))
+                        .foregroundColor(.white)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Color.white.opacity(0.10)))
+                }
+                .buttonStyle(.plain)
+
+                Button { listen.next() } label: {
+                    Image(systemName: "forward.end.fill")
+                        .font(.system(size: 14))
+                        .foregroundColor(.white.opacity(0.8))
+                }
+                .buttonStyle(.plain)
+
+                Button { showQueue = true } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 14))
+                        .foregroundColor(.white.opacity(0.8))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 14).fill(KTV.cardHi.opacity(0.96)))
+        } else {
+            HStack(spacing: 8) {
+                Image(systemName: "music.note")
+                    .font(.system(size: 13))
+                    .foregroundColor(KTV.dim)
+                Text("还没在放歌")
+                    .font(.system(size: 11))
+                    .foregroundColor(KTV.dim)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 14).fill(KTV.card.opacity(0.8)))
+        }
+    }
+
+    // MARK: 小工具
+
+    private func sectionTitle(_ t: String) -> some View {
+        Text(t)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundColor(.white)
+    }
+
+    private func submit() {
+        let k = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !k.isEmpty else { return }
+        listRequest = ListenListRequest(title: k, keyword: k)
+    }
+
+    private func refreshInsets() {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let win = scene?.windows.first(where: { $0.isKeyWindow }) ?? scene?.windows.first
+        guard let s = win?.safeAreaInsets else { return }
+        insets = EdgeInsets(top: s.top, leading: s.left, bottom: s.bottom, trailing: s.right)
+    }
+}
+
+// MARK: - 歌单/搜索结果页
+
+struct ListenListPage: View {
+    let request: ListenListRequest
+    let insets: EdgeInsets
+    var onClose: () -> Void
+    var onPick: (Song, [Song]) -> Void
+
+    @ObservedObject private var listen = ListenStore.shared
+    @State private var songs: [Song] = []
+    @State private var loading = true
+    @State private var errorText = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button(action: onClose) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.85))
+                }
+                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(request.title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Text(loading ? "正在搜…" : "\(songs.count) 首")
+                        .font(.system(size: 10))
+                        .foregroundColor(KTV.dim)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, insets.top + 10)
+            .padding(.bottom, 10)
+
+            Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
+
+            if loading {
+                VStack(spacing: 10) {
+                    ProgressView().progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    Text("正在搜「\(request.keyword)」…")
+                        .font(.system(size: 11))
+                        .foregroundColor(KTV.dim)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !errorText.isEmpty {
+                VStack(spacing: 12) {
+                    Text(errorText)
+                        .font(.system(size: 12))
+                        .foregroundColor(Color(red: 1.0, green: 0.65, blue: 0.35))
+                        .multilineTextAlignment(.center)
+                    Button("重试") { load() }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(KTV.cardHi))
+                        .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(30)
+            } else {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(songs) { song in
+                            ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
+                                onPick(song, songs)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(KTV.bg)
+        .onAppear(perform: load)
+    }
+
+    private func load() {
+        loading = true
+        errorText = ""
+        let kw = request.keyword
+        Task { @MainActor in
+            do {
+                let list = try await BiliService.shared.search(keyword: kw, page: 1)
+                self.songs = list
+                self.loading = false
+                if list.isEmpty {
+                    self.errorText = "没搜到「\(kw)」，换个说法试试"
+                }
+            } catch {
+                self.loading = false
+                self.errorText = error.localizedDescription
+            }
+        }
+    }
+}
+
+// MARK: - 歌曲行
+
+struct ListenSongRow: View {
+    let song: Song
+    var isCurrent: Bool = false
+    var onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 10) {
+                CoverImage(urlString: song.cover)
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(song.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(song.author)
+                        .font(.system(size: 10))
+                        .foregroundColor(KTV.dim)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                Text(song.duration)
+                    .font(.system(size: 10))
+                    .foregroundColor(KTV.dim)
+                Image(systemName: isCurrent ? "waveform" : "play.fill")
+                    .font(.system(size: 11))
+                    .foregroundColor(isCurrent ? KTV.accentFlat : Color.white.opacity(0.35))
+                    .frame(width: 16)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 10)
+                .fill(isCurrent ? Color.white.opacity(0.10) : KTV.card.opacity(0.55)))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 播放页（照酷狗那套：顶部一行、唱片盘、歌名歌手、进度、播放控制）
+
+struct ListenNowPlaying: View {
+    @ObservedObject private var listen = ListenStore.shared
+    @Binding var showQueue: Bool
+    var onClose: () -> Void
+
+    @State private var spin = false
+    @State private var dragRatio: Double?
+    @State private var insets = EdgeInsets(top: 20, leading: 0, bottom: 20, trailing: 0)
+
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
+
+    var body: some View {
+        ZStack {
+            backdrop
+            VStack(spacing: 0) {
+                topBar
+                Spacer(minLength: 0)
+                if let song = listen.current {
+                    disc(song)
+                    info(song)
+                    progressBar
+                    controls
+                    Spacer(minLength: 0)
+                    Text("纯音频播放 · 不拉视频流")
+                        .font(.system(size: 10))
+                        .foregroundColor(.white.opacity(0.35))
+                        .padding(.bottom, max(insets.bottom, 14))
+                } else {
+                    VStack(spacing: 10) {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 30))
+                            .foregroundColor(.white.opacity(0.3))
+                        Text("还没有在放的歌")
+                            .font(.system(size: 13))
+                            .foregroundColor(KTV.dim)
+                    }
+                    .frame(maxHeight: .infinity)
+                }
+            }
+            .padding(.horizontal, 22)
+        }
+        .onAppear {
+            refreshInsets()
+            spin = listen.isPlaying && listen.current != nil
+        }
+        .onChange(of: listen.isPlaying) { playing in
+            spin = playing && listen.current != nil
+        }
+    }
+
+    private var backdrop: some View {
+        ZStack {
+            KTV.bg
+            if let song = listen.current {
+                CoverImage(urlString: song.cover)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .blur(radius: 42)
+                    .opacity(0.40)
+                    .clipped()
+            }
+            LinearGradient(colors: [Color.black.opacity(0.30), Color.black.opacity(0.84)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+        .ignoresSafeArea()
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 14) {
+            Button(action: onClose) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.85))
+            }
+            .buttonStyle(.plain)
+            Text("正在播放")
+                .font(.system(size: 12))
+                .foregroundColor(KTV.dim)
+            Spacer()
+            Button { showQueue = true } label: {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 16))
+                    .foregroundColor(.white.opacity(0.85))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.top, insets.top + 12)
+    }
+
+    private func disc(_ song: Song) -> some View {
+        let size: CGFloat = compact ? 220 : 300
+        return ZStack {
+            Circle().fill(Color.black.opacity(0.55)).frame(width: size, height: size)
+            Circle().stroke(Color.white.opacity(0.10), lineWidth: 1).frame(width: size, height: size)
+            Circle().stroke(Color.white.opacity(0.06), lineWidth: 1).frame(width: size * 0.86, height: size * 0.86)
+            CoverImage(urlString: song.cover)
+                .frame(width: size * 0.62, height: size * 0.62)
+                .clipShape(Circle())
+            Circle().fill(Color.white.opacity(0.85)).frame(width: 6, height: 6)
+        }
+        .rotationEffect(.degrees(spin ? 360 : 0))
+        .animation(spin ? Animation.linear(duration: 26).repeatForever(autoreverses: false) : .default,
+                   value: spin)
+        .padding(.top, 10)
+    }
+
+    private func info(_ song: Song) -> some View {
+        VStack(spacing: 5) {
+            Text(song.title)
+                .font(.system(size: compact ? 18 : 22, weight: .bold))
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+            Text(song.author)
+                .font(.system(size: 12))
+                .foregroundColor(KTV.dim)
+                .lineLimit(1)
+        }
+        .padding(.top, 22)
+        .padding(.horizontal, 8)
+    }
+
+    private var progressBar: some View {
+        VStack(spacing: 6) {
+            GeometryReader { geo in
+                let w = geo.size.width
+                let ratio = dragRatio ?? (listen.duration > 1 ? min(max(listen.progress / listen.duration, 0), 1) : 0)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.15)).frame(height: 4)
+                    Capsule().fill(KTV.accentFlat)
+                        .frame(width: max(4, w * CGFloat(ratio)), height: 4)
+                    Circle().fill(Color.white)
+                        .frame(width: 12, height: 12)
+                        .offset(x: max(0, w * CGFloat(ratio) - 6))
+                }
+                .frame(height: 16)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { v in
+                            dragRatio = Double(min(max(v.location.x / max(w, 1), 0), 1))
+                        }
+                        .onEnded { v in
+                            let r = Double(min(max(v.location.x / max(w, 1), 0), 1))
+                            listen.seek(ratio: r)
+                            dragRatio = nil
+                        }
+                )
+            }
+            .frame(height: 16)
+
+            HStack {
+                Text(fmt(currentSeconds))
+                Spacer()
+                Text(fmt(listen.duration))
+            }
+            .font(.system(size: 10))
+            .foregroundColor(KTV.dim)
+        }
+        .padding(.top, 20)
+    }
+
+    /// 拖动时显示手指位置对应的时间，松手后回到真实进度
+    private var currentSeconds: Double {
+        if let r = dragRatio { return r * listen.duration }
+        return listen.progress
+    }
+
+    private var controls: some View {
+        HStack(spacing: compact ? 30 : 46) {
+            Button { listen.prev() } label: {
+                Image(systemName: "backward.end.fill")
+                    .font(.system(size: 22))
+                    .foregroundColor(.white.opacity(0.8))
+            }
+            .buttonStyle(.plain)
+
+            Button { listen.toggle() } label: {
+                ZStack {
+                    Circle().fill(KTV.accent).frame(width: 64, height: 64)
+                    Image(systemName: listen.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundColor(.white)
+                        .offset(x: listen.isPlaying ? 0 : 1.5)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Button { listen.next() } label: {
+                Image(systemName: "forward.end.fill")
+                    .font(.system(size: 22))
+                    .foregroundColor(.white.opacity(0.8))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.top, 26)
+    }
+
+    private func fmt(_ s: Double) -> String {
+        guard s.isFinite, s > 0 else { return "00:00" }
+        let t = Int(s)
+        let m = t / 60
+        let sec = t % 60
+        if m >= 60 { return String(format: "%d:%02d:%02d", m / 60, m % 60, sec) }
+        return String(format: "%02d:%02d", m, sec)
+    }
+
+    private func refreshInsets() {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let win = scene?.windows.first(where: { $0.isKeyWindow }) ?? scene?.windows.first
+        guard let s = win?.safeAreaInsets else { return }
+        insets = EdgeInsets(top: s.top, leading: s.left, bottom: s.bottom, trailing: s.right)
+    }
+}
+
+// MARK: - 播放列表抽屉
+
+struct ListenQueuePanel: View {
+    @ObservedObject private var listen = ListenStore.shared
+    let insets: EdgeInsets
+    var onClose: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { onClose() }
+
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Text("播放列表")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                    Text("\(listen.queue.count) 首")
+                        .font(.system(size: 10))
+                        .foregroundColor(KTV.dim)
+                    Spacer()
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.5))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
+
+                if listen.queue.isEmpty {
+                    Text("列表是空的，先搜一首歌")
+                        .font(.system(size: 11))
+                        .foregroundColor(KTV.dim)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 26)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            ForEach(Array(listen.queue.enumerated()), id: \.element.id) { i, song in
+                                ListenSongRow(song: song, isCurrent: i == listen.index) {
+                                    listen.playIndex(i)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 12)
+                    }
+                    .frame(maxHeight: 380)
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 18).fill(KTV.panel))
+            .padding(.horizontal, 10)
+            .padding(.bottom, max(insets.bottom, 10))
+        }
+    }
+}
+
+// MARK: - 首页卡片数据（先用歌名关键词去搜，等接了正式歌源再换）
+
+struct ListenCardData: Identifiable {
+    let id = UUID()
+    let title: String
+    let sub: String
+    let keyword: String
+    let mark: String
+    let colors: [Color]
+
+    static let all: [ListenCardData] = [
+        ListenCardData(title: "热歌推荐", sub: "当下最热的那批", keyword: "热歌", mark: "热",
+                       colors: [Color(red: 1.0, green: 0.45, blue: 0.35), Color(red: 0.9, green: 0.2, blue: 0.45)]),
+        ListenCardData(title: "华语金曲", sub: "一张嘴就会唱", keyword: "华语", mark: "华",
+                       colors: [Color(red: 0.35, green: 0.5, blue: 1.0), Color(red: 0.2, green: 0.25, blue: 0.7)]),
+        ListenCardData(title: "经典老歌", sub: "时间留下的声音", keyword: "经典老歌", mark: "典",
+                       colors: [Color(red: 0.55, green: 0.35, blue: 0.9), Color(red: 0.3, green: 0.2, blue: 0.6)]),
+        ListenCardData(title: "DJ 舞曲", sub: "越听越上头", keyword: "DJ", mark: "DJ",
+                       colors: [Color(red: 0.2, green: 0.75, blue: 0.65), Color(red: 0.1, green: 0.4, blue: 0.5)]),
+        ListenCardData(title: "情歌", sub: "适合一个人听", keyword: "情歌", mark: "情",
+                       colors: [Color(red: 0.95, green: 0.35, blue: 0.6), Color(red: 0.55, green: 0.2, blue: 0.5)]),
+        ListenCardData(title: "影视金曲", sub: "片头一起就想起剧情", keyword: "影视金曲", mark: "影",
+                       colors: [Color(red: 0.9, green: 0.6, blue: 0.2), Color(red: 0.6, green: 0.3, blue: 0.1)])
+    ]
+
+    static let rank: [ListenCardData] = [
+        ListenCardData(title: "热歌榜", sub: "热门度最高的歌", keyword: "热歌", mark: "热",
+                       colors: [Color(red: 1.0, green: 0.4, blue: 0.3), Color(red: 0.85, green: 0.18, blue: 0.35)]),
+        ListenCardData(title: "新歌榜", sub: "最近出来的新歌", keyword: "新歌", mark: "新",
+                       colors: [Color(red: 0.3, green: 0.65, blue: 1.0), Color(red: 0.15, green: 0.3, blue: 0.75)]),
+        ListenCardData(title: "华语榜", sub: "华语歌里最能打的", keyword: "华语", mark: "华",
+                       colors: [Color(red: 0.6, green: 0.4, blue: 0.95), Color(red: 0.35, green: 0.2, blue: 0.65)])
+    ]
+}

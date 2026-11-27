@@ -5,7 +5,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var lib = LibraryStore.shared
 
-    private let sections = ["播放设置", "全屏", "数据", "关于"]
+    private let sections = ["模式", "播放设置", "全屏", "数据", "关于"]
     @State private var section = 0
 
     @Environment(\.horizontalSizeClass) private var hSize
@@ -119,13 +119,31 @@ struct SettingsView: View {
 
             Group {
                 switch section {
-                case 0: playSection
-                case 1: fullscreenSection
-                case 2: dataSection
+                case 0: modeSection
+                case 1: playSection
+                case 2: fullscreenSection
+                case 3: dataSection
                 default: aboutSection
                 }
             }
         }
+    }
+
+    // MARK: - 模式
+
+    private var modeSection: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            row("当前模式", detail: "点一下立刻换一套界面；切过去时另一边正在放的歌会先停下") {
+                radios(["K 歌", "听歌"], selected: store.listenMode ? 1 : 0) { i in
+                    store.listenMode = (i == 1)
+                }
+            }
+
+            Text("K 歌模式：点歌、看画面、切伴奏、升降调，跟以前一样。\n听歌模式：另做的一套独立界面，只拉纯音频流，不出视频画面，也不带 K 歌那些控件；省流量，专门用来听歌。")
+                .font(.system(size: 11))
+                .foregroundColor(KTV.dim)
+        }
+        .padding(.top, 16)
     }
 
     // MARK: - 播放设置

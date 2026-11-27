@@ -97,7 +97,7 @@ final class KTVRootController: UIViewController {
         host.didMove(toParent: self)
 
         host.rootView = AnyView(
-            RootView()
+            AppRootView()
                 .environmentObject(store)
                 .environmentObject(LibraryStore.shared)
         )

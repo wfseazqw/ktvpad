@@ -48,6 +48,20 @@ final class QueueStore: ObservableObject {
         }
     }
 
+    /// 听歌模式：整 App 换成另一套 UI（ListenRootView），K 歌那套的界面和数据不动、只是不显示。
+    /// 两边不能同时出声，所以切过去时先把 K 歌这条播放停掉，切回来时把听歌那条停掉。
+    @Published var listenMode: Bool = false {
+        didSet {
+            UserDefaults.standard.set(listenMode, forKey: "ktv.listenMode")
+            if listenMode {
+                player.stop()
+                stopPrefetch()
+            } else {
+                ListenStore.shared.stop()
+            }
+        }
+    }
+
     let player = PlayerController()
     private let service = BiliService.shared
     private var playToken = UUID()
@@ -84,6 +98,9 @@ final class QueueStore: ObservableObject {
         if let saved = d.object(forKey: "ktv.autoSeparate") {
             autoSeparate = d.bool(forKey: "ktv.autoSeparate")
         }
+        if d.object(forKey: "ktv.listenMode") != nil {
+            listenMode = d.bool(forKey: "ktv.listenMode")
+        }
         if let saved = d.dictionary(forKey: "ktv.paired") {
             var m: [String: String] = [:]
             for (k, v) in saved { if let s = v as? String { m[k] = s } }
@@ -99,8 +116,8 @@ final class QueueStore: ObservableObject {
            !songs.isEmpty {
             queue = songs
             currentIndex = -1
-            if autoPlayOnLaunch {
-                // 开着“自动播放”：进来就从第一首接着唱
+            if autoPlayOnLaunch && !listenMode {
+                // 开着“自动播放”：进来就从第一首接着唱（听歌模式不抢）
                 playNext()
             } else {
                 // 关着：列表恢复、先不开唱，等用户点「下一首」或长按选「播放」
