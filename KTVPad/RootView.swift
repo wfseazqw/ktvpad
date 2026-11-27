@@ -30,8 +30,8 @@ struct RootView: View {
     @State private var tab: Tab = .recommend
     @State private var searchText = ""
     @State private var showSettings = false
-    /// 独立的搜索画面：点搜索栏/放大镜弹全屏搜索层，主画面完全不参与键盘布局
-    @State private var showSearch = false
+    /// 搜索结果直接替换主画面（顶栏就是输入框，不再弹独立的搜索层）
+    @State private var showingResults = false
     @State private var showQueue = false
     @State private var toast: String = ""
     @State private var idleCount = 0
@@ -80,6 +80,7 @@ struct RootView: View {
                         onSettings: { showSettings = true },
                         onClearQueue: { store.clearPending() }) { newTab in
                     feed.clear()
+                    showingResults = false
                     showQueue = false
                     barPanel = .none
                     tab = newTab
@@ -95,9 +96,9 @@ struct RootView: View {
                     VStack(spacing: 0) {
                         TopBar(searchText: $searchText,
                                sourceType: Binding(get: { store.defaultSourceType },
-                                                   set: { store.defaultSourceType = $0 }),
+                                                   set: { selectType($0) }),
                                compact: compact,
-                               onOpenSearch: { showSearch = true },
+                               onSubmit: { submit() },
                                onSettings: { showSettings = true })
                         .background(
                             GeometryReader { geo in
@@ -217,19 +218,8 @@ struct RootView: View {
                 .environmentObject(store)
                 .preferredColorScheme(.dark)
         }
-        // 搜索单独一层：键盘和输入框都在这一层里，底下这页不跟着重新排版
-        .fullScreenCover(isPresented: $showSearch) {
-            SearchOverlay(feed: feed,
-                          searchText: $searchText,
-                          sourceType: Binding(get: { store.defaultSourceType },
-                                              set: { store.defaultSourceType = $0 }),
-                          isOpen: $showSearch,
-                          onPick: { song in
-                              pick(song)
-                          })
-                .environmentObject(store)
-                .preferredColorScheme(.dark)
-        }
+        // 以前这里有一层 fullScreenCover 的独立搜索画面，是为了躲“键盘把底页顶走”。
+        // 键盘避让已经从宿主控制器那一层关掉了，整页不再跟着键盘重排，这一层就多余了，撤掉。
         // 页面按“量一次就固定”的安全区排版：键盘弹出时不再跟随任何系统安全区变化，
         // 整页原地不动，键盘只是浮在上面
         .padding(.leading, fixedLeft)
@@ -280,24 +270,48 @@ struct RootView: View {
     // MARK: - 内容区
 
     @ViewBuilder private var content: some View {
-        switch tab {
-        case .recommend:
-            RecommendView(onRun: runFromTab, onPick: pick)
-        case .singer:
-            SingerView(onRun: runFromTab)
-        case .category:
-            CategoryView(onPick: pick)
-        case .playlist:
-            PlaylistView(onRun: runFromTab)
-        case .mine:
-            MineView(onPick: pick)
+        if showingResults {
+            // 搜索结果直接换掉主画面（不再弹第二层），左上角返回回到刚才那个页签
+            FeedResultView(feed: feed, onBack: { showingResults = false }, onPick: pick)
+                .environmentObject(store)
+        } else {
+            switch tab {
+            case .recommend:
+                RecommendView(onRun: runFromTab, onPick: pick)
+            case .singer:
+                SingerView(onRun: runFromTab)
+            case .category:
+                CategoryView(onPick: pick)
+            case .playlist:
+                PlaylistView(onRun: runFromTab)
+            case .mine:
+                MineView(onPick: pick)
+            }
         }
     }
 
     private func runFromTab(_ keyword: String) {
         searchText = keyword
+        showingResults = true
         feed.run(keyword, type: store.defaultSourceType)
-        showSearch = true
+    }
+
+    /// 顶栏回车 / iPad 上的放大镜按钮：搜当前关键词，结果直接换掉主画面
+    private func submit() {
+        let kw = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty else { return }
+        showingResults = true
+        feed.run(kw, type: store.defaultSourceType)
+    }
+
+    /// 顶栏切「伴奏/原唱/不限」：已经在看结果就直接重搜一次
+    private func selectType(_ i: Int) {
+        guard store.defaultSourceType != i else { return }
+        store.defaultSourceType = i
+        let kw = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if showingResults, !kw.isEmpty {
+            feed.run(kw, type: i)
+        }
     }
 
     private func pick(_ song: Song) {
@@ -547,33 +561,44 @@ private struct TopBar: View {
     @Binding var searchText: String
     @Binding var sourceType: Int
     let compact: Bool
-    var onOpenSearch: () -> Void
+    var onSubmit: () -> Void
     var onSettings: () -> Void
 
+    @FocusState private var focused: Bool
     private let types = ["伴奏", "原唱", "不限"]
 
     var body: some View {
         HStack(spacing: compact ? 8 : 12) {
-            // 这里只是一个入口：点它（或右边的放大镜）弹出独立的搜索画面，
-            // 顶栏本身不带输入框，键盘就不会把这一页顶走
-            Button(action: onOpenSearch) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: compact ? 13 : 14))
-                        .foregroundColor(KTV.dim)
-                    Text(searchText.isEmpty ? "搜索歌曲、歌星" : searchText)
-                        .font(.system(size: compact ? 14 : 15))
-                        .foregroundColor(searchText.isEmpty ? KTV.dim : .white)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
+            // 顶栏本身就是输入框：点一下光标进来、键盘弹起来，整页不再跟着键盘重排
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: compact ? 13 : 14))
+                    .foregroundColor(KTV.dim)
+                TextField("搜索歌曲、歌星", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: compact ? 14 : 15))
+                    .foregroundColor(.white)
+                    .submitLabel(.search)
+                    .focused($focused)
+                    .onSubmit { onSubmit() }
+                    .layoutPriority(1)
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundColor(.white.opacity(0.3))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, compact ? 9 : 12)
-                .padding(.vertical, compact ? 7 : 9)
-                .background(KTV.card)
-                .cornerRadius(9)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, compact ? 9 : 12)
+            .padding(.vertical, compact ? 7 : 9)
+            .background(KTV.card)
+            .cornerRadius(9)
+            .contentShape(Rectangle())
+            .onTapGesture { focused = true }
 
             HStack(spacing: 1) {
                 ForEach(0..<types.count, id: \.self) { i in
@@ -598,7 +623,7 @@ private struct TopBar: View {
             .fixedSize()
 
             if !compact {
-                Button(action: onOpenSearch) {
+                Button(action: onSubmit) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 15, weight: .semibold))
                         .frame(width: 40, height: 36)
@@ -621,128 +646,6 @@ private struct TopBar: View {
         .padding(.vertical, compact ? 8 : 12)
         // 顶栏一直铺到屏幕最上沿（灵动岛那条），不露出一条底色
         .background(KTV.panel.ignoresSafeArea(edges: .top))
-    }
-}
-
-// MARK: - 独立搜索画面
-
-private struct SearchOverlay: View {
-    @ObservedObject var feed: FeedModel
-    @EnvironmentObject var store: QueueStore
-    @Binding var searchText: String
-    @Binding var sourceType: Int
-    @Binding var isOpen: Bool
-    var onPick: (Song) -> Void
-
-    @FocusState private var focused: Bool
-    @Environment(\.horizontalSizeClass) private var hSize
-    private var compact: Bool { hSize == .compact }
-    private let types = ["伴奏", "原唱", "不限"]
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: compact ? 8 : 12) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: compact ? 13 : 14))
-                        .foregroundColor(KTV.dim)
-                    TextField("搜索歌曲、歌星", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: compact ? 14 : 15))
-                        .submitLabel(.search)
-                        .focused($focused)
-                        .onSubmit { submit() }
-                        .layoutPriority(1)
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 14))
-                                .foregroundColor(.white.opacity(0.3))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, compact ? 9 : 12)
-                .padding(.vertical, compact ? 7 : 9)
-                .background(KTV.card)
-                .cornerRadius(9)
-
-                HStack(spacing: 1) {
-                    ForEach(0..<types.count, id: \.self) { i in
-                        Button {
-                            guard sourceType != i else { return }
-                            sourceType = i
-                            if feed.hasRun, !searchText.isEmpty { submit() }
-                        } label: {
-                            Text(types[i])
-                                .font(.system(size: compact ? 11 : 12, weight: sourceType == i ? .semibold : .regular))
-                                .padding(.horizontal, compact ? 7 : 11)
-                                .padding(.vertical, compact ? 6 : 7)
-                                .background(sourceType == i ? Color.white.opacity(0.14) : Color.clear)
-                                .foregroundColor(sourceType == i ? .white : KTV.dim)
-                                .cornerRadius(7)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(2)
-                .background(KTV.card.opacity(0.7))
-                .cornerRadius(9)
-                .fixedSize()
-
-                Button(action: close) {
-                    Text("取消")
-                        .font(.system(size: compact ? 13 : 14))
-                        .foregroundColor(.white.opacity(0.75))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, compact ? 10 : 16)
-            .padding(.vertical, compact ? 8 : 12)
-            .background(KTV.panel)
-
-            Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
-
-            if feed.hasRun {
-                FeedResultView(feed: feed,
-                               onBack: close,
-                               onPick: { song in
-                                   onPick(song)
-                                   close()
-                               })
-                    .environmentObject(store)
-            } else {
-                VStack(spacing: 10) {
-                    Image(systemName: "music.mic")
-                        .font(.system(size: 40))
-                        .foregroundColor(.white.opacity(0.2))
-                    Text("输入歌名或歌星，点键盘上的搜索")
-                        .font(.system(size: 15))
-                        .foregroundColor(KTV.dim)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .background(KTV.bg)
-        .onAppear {
-            // 进来就聚焦，键盘直接弹出来
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { focused = true }
-        }
-    }
-
-    private func submit() {
-        let kw = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !kw.isEmpty else { return }
-        feed.run(kw, type: sourceType)
-    }
-
-    private func close() {
-        focused = false
-        isOpen = false
     }
 }
 

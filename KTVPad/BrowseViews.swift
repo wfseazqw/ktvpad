@@ -397,6 +397,12 @@ private enum DragAxis: Equatable {
     case vertical
 }
 
+/// 诊断：横幅区域在窗口坐标里的真实 frame
+private struct CaroGeoKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
+
 struct RecommendView: View {
     var onRun: (String) -> Void
     var onPick: (Song) -> Void
@@ -406,6 +412,8 @@ struct RecommendView: View {
     @State private var dragX: CGFloat = 0
     /// 这一轮手势是横向还是纵向，开手时定一次，全程不再改判，避免中途被竖向滚动抢走后失灵
     @State private var dragAxis: DragAxis = .none
+    /// 诊断用：横幅这块在窗口坐标里的真实位置与尺寸（横屏滑不动的取证）
+    @State private var caroGeo: CGRect = .zero
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -478,6 +486,19 @@ struct RecommendView: View {
                 .contentShape(Rectangle())
                 // 用 simultaneousGesture：竖向页面滚动照常，横向拖动也不会被它中途掐断
                 .simultaneousGesture(dragGesture(step: step))
+                // 诊断：手指落在这块区域但没滑动，也记一笔，用来区分“手没送到”还是“手势没接住”
+                .simultaneousGesture(TapGesture().onEnded {
+                    if KTVDiag.on {
+                        KTVLog.add(String(format: "CARO tap geo=(%.0f,%.0f,%.0f,%.0f) vb=(%.0f,%.0f)",
+                                          caroGeo.minX, caroGeo.minY, caroGeo.width, caroGeo.height,
+                                          UIScreen.main.bounds.width, UIScreen.main.bounds.height))
+                    }
+                })
+                .background(
+                    GeometryReader { g in
+                        Color.clear.preference(key: CaroGeoKey.self, value: g.frame(in: .global))
+                    }
+                )
                 .overlay(alignment: .leading) {
                     if !compact { arrow(-1) }
                 }
@@ -486,6 +507,17 @@ struct RecommendView: View {
                 }
             }
             .frame(height: cardHeight + 12)
+            .onPreferenceChange(CaroGeoKey.self) { r in
+                guard abs(r.minY - caroGeo.minY) > 0.5 || abs(r.minX - caroGeo.minX) > 0.5
+                        || abs(r.width - caroGeo.width) > 0.5 || abs(r.height - caroGeo.height) > 0.5 else { return }
+                caroGeo = r
+                if KTVDiag.on {
+                    KTVLog.add(String(format: "CARO geo x=%.0f y=%.0f w=%.0f h=%.0f vw=%.0f cw=%.0f step=%.0f compact=%d screen=(%.0f,%.0f)",
+                                      r.minX, r.minY, r.width, r.height, r.width, cardWidth(r.width),
+                                      cardWidth(r.width) + 12, compact ? 1 : 0,
+                                      UIScreen.main.bounds.width, UIScreen.main.bounds.height))
+                }
+            }
 
             HStack(spacing: 6) {
                 ForEach(banners.indices, id: \.self) { i in
@@ -509,6 +541,12 @@ struct RecommendView: View {
                 let dx = v.translation.width
                 let dy = v.translation.height
                 if dragAxis == .none {
+                    if KTVDiag.on {
+                        KTVLog.add(String(format: "CARO drag start=(%.0f,%.0f) dx=%.0f dy=%.0f geo=(%.0f,%.0f,%.0f,%.0f) screen=(%.0f,%.0f)",
+                                          v.startLocation.x, v.startLocation.y, dx, dy,
+                                          caroGeo.minX, caroGeo.minY, caroGeo.width, caroGeo.height,
+                                          UIScreen.main.bounds.width, UIScreen.main.bounds.height))
+                    }
                     if abs(dx) > abs(dy) + 4 { dragAxis = .horizontal }
                     else if abs(dy) > abs(dx) + 4 { dragAxis = .vertical }
                     else { return }
@@ -652,10 +690,18 @@ struct RankBlock: View {
     private var compactBody: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomLeading) {
+                // 图不参与尺寸：先把盒子钉死成 96 高，图在里面撑满并就地裁掉溢出部分。
+                // 封面是 640×400，撑满 300 宽会变成 187.5 高；以前图把这一叠顶到 187.5，
+                // 文字挂在 187.5 的底边上，被外框的 96 裁光 —— 现在文字永远在 96 的底边上。
                 Color.clear
-                Image(cover)
-                    .resizable()
-                    .scaledToFill()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 96)
+                    .overlay {
+                        Image(cover)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                    .clipped()
                 LinearGradient(colors: [Color.black.opacity(0.82), Color.black.opacity(0.18), Color.black.opacity(0.02)],
                                startPoint: .bottom, endPoint: .top)
                 VStack(alignment: .leading, spacing: 3) {
