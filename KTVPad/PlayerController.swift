@@ -90,8 +90,11 @@ final class PlayerController: ObservableObject {
         }
 
         let endName = NSNotification.Name("AVPlayerItemDidPlayToEndTimeNotification")
-        observers.append(NotificationCenter.default.addObserver(forName: endName, object: nil, queue: .main) { [weak self] _ in
+        observers.append(NotificationCenter.default.addObserver(forName: endName, object: nil, queue: .main) { [weak self] note in
             guard let self = self else { return }
+            // 这条通知是全进程共享的：听歌模式那条 AVPlayer 放完一首也会发过来。
+            // 以前没认对象，听歌一面放完，K 歌这边就以为自己的歌完了、自动接下一首，两个声音一起响。
+            guard let item = note.object as? AVPlayerItem, item === self.player.currentItem else { return }
             self.isPlaying = false
             if self.sepUsesPlayer { self.sepPlayer.pause() }
             self.onFinish?()
@@ -100,6 +103,7 @@ final class PlayerController: ObservableObject {
         let failName = NSNotification.Name("AVPlayerItemFailedToPlayToEndTimeNotification")
         observers.append(NotificationCenter.default.addObserver(forName: failName, object: nil, queue: .main) { [weak self] note in
             guard let self = self else { return }
+            guard let item = note.object as? AVPlayerItem, item === self.player.currentItem else { return }
             let err = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             self.failure = err?.localizedDescription ?? "播放中断"
         })

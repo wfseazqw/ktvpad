@@ -573,18 +573,31 @@ struct ListenLibraryTab: View {
 
     private func ensureLoaded() {
         guard songs.isEmpty, !loading else { return }
-        load(keyword.isEmpty ? "热歌" : keyword)
+        let k = keyword.isEmpty ? "热歌" : keyword
+        // 当天打开过这个关键词：直接用上次那份，不重搜
+        if let mem = ListenListCache.shared.today(k) {
+            songs = mem
+            return
+        }
+        load(k)
     }
 
     private func load(_ kw: String, force: Bool = false) {
         let k = kw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
 
-        // 当天搜过就直接给缓存，不再发请求；下拉刷新 / 刷新键走 force 重新取
+        // 当天已有结果就直接给，不再发请求；下拉刷新 / 刷新键走 force 重新取
+        if !force, let mem = ListenListCache.shared.today(k) {
+            songs = mem
+            loading = false
+            errorText = ""
+            return
+        }
         if !force, let cached = SearchCache.shared.today(k) {
             songs = cached
             loading = false
             errorText = ""
+            ListenListCache.shared.save(k, cached)
             return
         }
 
@@ -594,6 +607,7 @@ struct ListenLibraryTab: View {
             do {
                 let list = try await BiliService.shared.search(keyword: k, page: 1)
                 SearchCache.shared.save(list, for: k)
+                ListenListCache.shared.save(k, list)
                 self.songs = list
                 self.loading = false
                 if list.isEmpty {

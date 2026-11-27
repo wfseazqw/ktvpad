@@ -129,10 +129,17 @@ final class QueueStore: ObservableObject {
             Task { @MainActor in self?.saveQueue(songs) }
         }
         player.onFinish = { [weak self] in
-            Task { @MainActor in self?.playNext(auto: true) }
+            Task { @MainActor in
+                // 听歌模式下 K 歌这条本来就不该出声：切过去的时候已经 stop()
+                guard let self = self, !self.listenMode else { return }
+                self.playNext(auto: true)
+            }
         }
         player.onFailure = { [weak self] in
-            Task { @MainActor in self?.playNext(auto: true) }
+            Task { @MainActor in
+                guard let self = self, !self.listenMode else { return }
+                self.playNext(auto: true)
+            }
         }
         player.onPitchError = { [weak self] msg in
             Task { @MainActor in self?.handlePitchError(msg) }

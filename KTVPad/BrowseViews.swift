@@ -410,25 +410,41 @@ struct RecommendView: View {
         BannerItem(title: "恭喜发财", subtitle: "HAPPY NEW YEAR", keyword: "新年", image: "bn_xn")
     ]
 
+    /// 6 个榜单：标题/封面/关键词都放这儿，刷新时按这份顺序逐个重搜
+    private struct RankSpec {
+        let title: String
+        let subtitle: String
+        let cover: String
+        let keyword: String
+    }
+
+    private var ranks: [RankSpec] {
+        [
+            RankSpec(title: "翻升榜", subtitle: "SOARING LIST", cover: "rk_fansheng", keyword: "热门伴奏"),
+            RankSpec(title: "新歌排行榜", subtitle: "NEW SONG LEADERBOARD", cover: "rk_xinge", keyword: "新歌 伴奏"),
+            RankSpec(title: "热歌榜", subtitle: "HOT SONG LIST", cover: "rk_rege", keyword: "热歌 伴奏"),
+            RankSpec(title: "华语榜", subtitle: "CHINESE LIST", cover: "rk_huayu", keyword: "华语经典 伴奏"),
+            RankSpec(title: "影视金曲榜", subtitle: "MOVIE THEME SONG LIST", cover: "rk_yingshi", keyword: "影视金曲 伴奏"),
+            RankSpec(title: "经典老歌榜", subtitle: "CLASSIC OLD SONGS LIST", cover: "rk_jingdian", keyword: "怀旧金曲 伴奏")
+        ]
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: compact ? 14 : 20) {
-                carousel
-
-                RankBlock(title: "翻升榜", subtitle: "SOARING LIST", cover: "rk_fansheng",
-                          keyword: "热门伴奏", onPick: onPick)
-                RankBlock(title: "新歌排行榜", subtitle: "NEW SONG LEADERBOARD", cover: "rk_xinge",
-                          keyword: "新歌 伴奏", onPick: onPick)
-                RankBlock(title: "热歌榜", subtitle: "HOT SONG LIST", cover: "rk_rege",
-                          keyword: "热歌 伴奏", onPick: onPick)
-                RankBlock(title: "华语榜", subtitle: "CHINESE LIST", cover: "rk_huayu",
-                          keyword: "华语经典 伴奏", onPick: onPick)
-                RankBlock(title: "影视金曲榜", subtitle: "MOVIE THEME SONG LIST", cover: "rk_yingshi",
-                          keyword: "影视金曲 伴奏", onPick: onPick)
-                RankBlock(title: "经典老歌榜", subtitle: "CLASSIC OLD SONGS LIST", cover: "rk_jingdian",
-                          keyword: "怀旧金曲 伴奏", onPick: onPick)
+            VStack(spacing: 0) {
+                PullRefreshAnchor(space: "recommendPage")
+                VStack(alignment: .leading, spacing: compact ? 14 : 20) {
+                    carousel
+                    ForEach(ranks, id: \.keyword) { r in
+                        RankBlock(title: r.title, subtitle: r.subtitle, cover: r.cover,
+                                  keyword: r.keyword, onPick: onPick)
+                    }
+                }
+                .padding(.vertical, 16)
             }
-            .padding(.vertical, 16)
+        }
+        .pullToRefresh(space: "recommendPage") {
+            FeedRegistry.shared.refreshAll(ranks.map { "rank:" + $0.keyword })
         }
         .background(KTV.bg)
     }
@@ -851,8 +867,19 @@ struct RankBlock: View {
     let keyword: String
     var onPick: (Song) -> Void
 
-    @StateObject private var feed = FeedModel()
+    /// 数据不随视图走：放在 FeedRegistry 里，切板块回来还是同一份，不重搜
+    @ObservedObject private var feed: FeedModel
     @EnvironmentObject var store: QueueStore
+
+    init(title: String, subtitle: String, cover: String, keyword: String,
+         onPick: @escaping (Song) -> Void) {
+        self.title = title
+        self.subtitle = subtitle
+        self.cover = cover
+        self.keyword = keyword
+        self.onPick = onPick
+        self._feed = ObservedObject(wrappedValue: FeedRegistry.shared.model("rank:" + keyword))
+    }
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -1172,10 +1199,12 @@ struct SingerView: View {
 struct CategoryView: View {
     var onPick: (Song) -> Void
 
-    @StateObject private var feed = FeedModel()
-    @EnvironmentObject var store: QueueStore
-    @State private var selected = CategoryData.items[0].title
+    @State private var selected = CategoryState.shared.selected
     @State private var asGrid = false
+
+    private var keyword: String {
+        CategoryData.items.first(where: { $0.title == selected })?.keyword ?? CategoryData.items[0].keyword
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1184,7 +1213,7 @@ struct CategoryView: View {
                     ForEach(CategoryData.items) { item in
                         Button {
                             selected = item.title
-                            feed.run(item.keyword, type: 2)
+                            CategoryState.shared.selected = item.title
                         } label: {
                             Text(item.title)
                                 .font(.system(size: 13, weight: selected == item.title ? .semibold : .regular))
@@ -1208,6 +1237,31 @@ struct CategoryView: View {
             }
             .padding(.vertical, 14)
 
+            CategoryListPane(keyword: keyword, asGrid: $asGrid, onPick: onPick)
+        }
+        .background(KTV.bg)
+    }
+}
+
+/// 一个分类的歌：数据放在 FeedRegistry 里，切板块回来还是同一份，不重建、不重搜；
+/// 只有下拉刷新才 force 重新取一遍。
+private struct CategoryListPane: View {
+    let keyword: String
+    @Binding var asGrid: Bool
+    var onPick: (Song) -> Void
+
+    @ObservedObject private var feed: FeedModel
+    @EnvironmentObject var store: QueueStore
+
+    init(keyword: String, asGrid: Binding<Bool>, onPick: @escaping (Song) -> Void) {
+        self.keyword = keyword
+        self._asGrid = asGrid
+        self.onPick = onPick
+        self._feed = ObservedObject(wrappedValue: FeedRegistry.shared.model("cat:" + keyword))
+    }
+
+    var body: some View {
+        Group {
             HStack(spacing: 8) {
                 Text("歌曲")
                     .font(.system(size: 14, weight: .semibold))
@@ -1246,32 +1300,35 @@ struct CategoryView: View {
             .padding(.bottom, 8)
 
             ScrollView {
-                if feed.songs.isEmpty {
-                    Text(feed.isLoading ? "正在加载…" : (feed.errorText ?? "这个分类暂时没取到歌"))
-                        .font(.system(size: 14))
-                        .foregroundColor(KTV.dim)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 100)
-                } else if asGrid {
-                    SongGrid(songs: feed.songs, onPick: onPick, onLoadMore: { feed.loadMore() })
-                        .padding(.horizontal, 20)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(feed.songs.enumerated()), id: \.element.id) { idx, song in
-                            SongRow(index: idx + 1, song: song) { onPick(song) }
-                                .onAppear {
-                                    if song.id == feed.songs.last?.id { feed.loadMore() }
-                                }
+                VStack(spacing: 0) {
+                    PullRefreshAnchor(space: "catList")
+                    if feed.songs.isEmpty {
+                        Text(feed.isLoading ? "正在加载…" : (feed.errorText ?? "这个分类暂时没取到歌"))
+                            .font(.system(size: 14))
+                            .foregroundColor(KTV.dim)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 100)
+                    } else if asGrid {
+                        SongGrid(songs: feed.songs, onPick: onPick, onLoadMore: { feed.loadMore() })
+                            .padding(.horizontal, 20)
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(feed.songs.enumerated()), id: \.element.id) { idx, song in
+                                SongRow(index: idx + 1, song: song) { onPick(song) }
+                                    .onAppear {
+                                        if song.id == feed.songs.last?.id { feed.loadMore() }
+                                    }
+                            }
                         }
+                        .padding(.horizontal, 16)
                     }
-                    .padding(.horizontal, 16)
                 }
             }
+            .pullToRefresh(space: "catList") { feed.refresh() }
             .padding(.bottom, 12)
         }
-        .background(KTV.bg)
         .onAppear {
-            if !feed.hasRun { feed.run(CategoryData.items[0].keyword, type: 2) }
+            if !feed.hasRun { feed.run(keyword, type: 2) }
         }
     }
 }

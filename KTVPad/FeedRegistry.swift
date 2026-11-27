@@ -1,0 +1,56 @@
+import Foundation
+
+/// 板块列表数据的常驻登记处。
+/// 切板块时 SwiftUI 会把子视图拆掉重建，但这里的数据留着：
+/// 不触发刷新就不重搜、也不再把数据重灌一遍，只有下拉刷新 / 刷新键（force）才重新取。
+final class FeedRegistry {
+    static let shared = FeedRegistry()
+
+    private var models: [String: FeedModel] = [:]
+
+    func model(_ key: String) -> FeedModel {
+        if let m = models[key] { return m }
+        let m = FeedModel()
+        models[key] = m
+        return m
+    }
+
+    /// 推荐页那 6 个榜单按顺序强制重搜：交给 RankGate 排队，避免一起发请求被风控
+    func refreshAll(_ keys: [String]) {
+        for key in keys {
+            guard let m = models[key], m.hasRun else { continue }
+            RankGate.schedule { m.refresh() }
+        }
+    }
+}
+
+/// 分类页当前选中的分类：切板块回来还是原来那个，不重置成第一个
+final class CategoryState {
+    static let shared = CategoryState()
+    var selected: String = CategoryData.items[0].title
+}
+
+/// 听歌模式「歌曲列表」页当天结果的常驻副本：
+/// 同一个关键词当天再打开直接给这份，不重搜也不读磁盘；下拉刷新才重新取。
+final class ListenListCache {
+    static let shared = ListenListCache()
+
+    private var map: [String: (day: String, at: Double, songs: [Song])] = [:]
+    private let limit = 60
+
+    func today(_ keyword: String) -> [Song]? {
+        guard let e = map[keyword], e.day == SearchCache.dayString(), !e.songs.isEmpty else { return nil }
+        return e.songs
+    }
+
+    func save(_ keyword: String, _ songs: [Song]) {
+        guard !songs.isEmpty else { return }
+        map[keyword] = (SearchCache.dayString(), Date().timeIntervalSince1970, songs)
+        if map.count > limit {
+            let sorted = map.sorted { $0.value.at < $1.value.at }
+            for (k, _) in sorted.prefix(map.count - limit) {
+                map.removeValue(forKey: k)
+            }
+        }
+    }
+}
