@@ -480,7 +480,7 @@ struct ListenLibraryTab: View {
                     .buttonStyle(.plain)
                 }
 
-                Button { load(keyword) } label: {
+                Button { load(keyword, force: true) } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 14))
                         .foregroundColor(.white.opacity(0.75))
@@ -554,16 +554,20 @@ struct ListenLibraryTab: View {
             .padding(30)
         } else {
             ScrollView {
-                VStack(spacing: 6) {
-                    ForEach(songs) { song in
-                        ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
-                            onPick(song, songs)
+                VStack(spacing: 0) {
+                    PullRefreshAnchor(space: "listenList")
+                    VStack(spacing: 6) {
+                        ForEach(songs) { song in
+                            ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
+                                onPick(song, songs)
+                            }
                         }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
             }
+            .pullToRefresh(space: "listenList") { load(keyword, force: true) }
         }
     }
 
@@ -572,14 +576,24 @@ struct ListenLibraryTab: View {
         load(keyword.isEmpty ? "热歌" : keyword)
     }
 
-    private func load(_ kw: String) {
+    private func load(_ kw: String, force: Bool = false) {
         let k = kw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
+
+        // 当天搜过就直接给缓存，不再发请求；下拉刷新 / 刷新键走 force 重新取
+        if !force, let cached = SearchCache.shared.today(k) {
+            songs = cached
+            loading = false
+            errorText = ""
+            return
+        }
+
         loading = true
         errorText = ""
         Task { @MainActor in
             do {
                 let list = try await BiliService.shared.search(keyword: k, page: 1)
+                SearchCache.shared.save(list, for: k)
                 self.songs = list
                 self.loading = false
                 if list.isEmpty {

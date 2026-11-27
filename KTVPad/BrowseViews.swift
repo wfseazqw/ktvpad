@@ -349,6 +349,8 @@ struct FeedResultView: View {
             .padding(.vertical, compact ? 9 : 12)
 
             ScrollView {
+                VStack(spacing: 0) {
+                    PullRefreshAnchor(space: "feedList")
                 if feed.songs.isEmpty && !feed.isLoading {
                     VStack(spacing: 10) {
                         Image(systemName: "music.mic")
@@ -374,7 +376,9 @@ struct FeedResultView: View {
                     SongGrid(songs: feed.songs, onPick: onPick, onLoadMore: { feed.loadMore() })
                         .padding(.horizontal, compact ? 12 : 20)
                 }
+                }
             }
+            .pullToRefresh(space: "feedList") { feed.refresh() }
             .padding(.bottom, 12)
         }
         .background(KTV.bg)

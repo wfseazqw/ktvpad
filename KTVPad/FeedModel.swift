@@ -14,9 +14,11 @@ final class FeedModel: ObservableObject {
     private var loadingMore = false
     /// 这一轮是按伴奏/原唱/不限 哪个搜的，翻页时给结果打同样的标记
     private var lastType = 2
+    /// 没加“伴奏/原唱”后缀的原始关键词，下拉刷新重搜时用
+    private var baseKeyword = ""
 
-    /// type: 0 伴奏 / 1 原唱 / 2 不限
-    func run(_ kw: String, type: Int = 0) {
+    /// type: 0 伴奏 / 1 原唱 / 2 不限；force = 不管缓存，强制上网重搜
+    func run(_ kw: String, type: Int = 0, force: Bool = false) {
         let base = kw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !base.isEmpty else { return }
 
@@ -27,15 +29,25 @@ final class FeedModel: ObservableObject {
         default: full = base + " 伴奏"
         }
 
+        baseKeyword = base
         keyword = full
         lastType = type
         page = 1
         songs = []
         errorText = nil
         hasRun = true
-        isLoading = true
         loadingMore = false
+        isLoading = false
 
+        // 当天已经搜过这个关键词：直接用本机缓存，不再发请求
+        if !force, let cached = SearchCache.shared.today(full) {
+            let usable = FeedModel.tagged(FeedModel.playable(cached), type: type)
+            songs = usable
+            if usable.isEmpty { errorText = "没搜到能当单曲唱的结果，换个关键词试试" }
+            return
+        }
+
+        isLoading = true
         let t = UUID()
         token = t
 
@@ -43,6 +55,7 @@ final class FeedModel: ObservableObject {
             do {
                 let list = try await BiliService.shared.search(keyword: full, page: 1)
                 guard self.token == t else { return }
+                SearchCache.shared.save(list, for: full)
                 let usable = FeedModel.tagged(FeedModel.playable(list), type: type)
                 self.songs = usable
                 if usable.isEmpty { self.errorText = "没搜到能当单曲唱的结果，换个关键词试试" }
@@ -97,8 +110,15 @@ final class FeedModel: ObservableObject {
         }
     }
 
+    /// 下拉刷新：强制重搜当前这一份
+    func refresh() {
+        guard hasRun, !baseKeyword.isEmpty else { return }
+        run(baseKeyword, type: lastType, force: true)
+    }
+
     func clear() {
         keyword = ""
+        baseKeyword = ""
         songs = []
         errorText = nil
         hasRun = false
