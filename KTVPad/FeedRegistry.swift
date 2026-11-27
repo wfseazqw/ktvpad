@@ -3,6 +3,7 @@ import Foundation
 /// 板块列表数据的常驻登记处。
 /// 切板块时 SwiftUI 会把子视图拆掉重建，但这里的数据留着：
 /// 不触发刷新就不重搜、也不再把数据重灌一遍，只有下拉刷新 / 刷新键（force）才重新取。
+@MainActor
 final class FeedRegistry {
     static let shared = FeedRegistry()
 
@@ -19,7 +20,10 @@ final class FeedRegistry {
     func refreshAll(_ keys: [String]) {
         for key in keys {
             guard let m = models[key], m.hasRun else { continue }
-            RankGate.schedule { m.refresh() }
+            RankGate.schedule {
+                // RankGate 的闭包不是主线程隔离的，跳一下再动 FeedModel
+                Task { @MainActor in m.refresh() }
+            }
         }
     }
 }

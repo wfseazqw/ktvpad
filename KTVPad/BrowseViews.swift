@@ -394,6 +394,7 @@ private struct BannerItem {
     let image: String
 }
 
+@MainActor
 struct RecommendView: View {
     var onRun: (String) -> Void
     var onPick: (Song) -> Void
@@ -860,6 +861,7 @@ enum RankGate {
     }
 }
 
+@MainActor
 struct RankBlock: View {
     let title: String
     let subtitle: String
@@ -1196,6 +1198,7 @@ struct SingerView: View {
 
 // MARK: - 分类页
 
+@MainActor
 struct CategoryView: View {
     var onPick: (Song) -> Void
 
@@ -1245,6 +1248,7 @@ struct CategoryView: View {
 
 /// 一个分类的歌：数据放在 FeedRegistry 里，切板块回来还是同一份，不重建、不重搜；
 /// 只有下拉刷新才 force 重新取一遍。
+@MainActor
 private struct CategoryListPane: View {
     let keyword: String
     @Binding var asGrid: Bool
