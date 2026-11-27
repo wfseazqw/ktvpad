@@ -57,12 +57,16 @@ final class KTVRootController: UIViewController {
         let center = NotificationCenter.default
         let repin: (Notification) -> Void = { [weak self] _ in
             guard let self = self else { return }
-            self.logState("kb-start")
             self.pinHost()
+            self.logState("kb-start")
+            self.logLayers("kb-start")
             for t in [0.02, 0.06, 0.12, 0.2, 0.32, 0.45] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + t) {
                     self.pinHost()
-                    self.logState("kb+\(t)")
+                    if t == 0.45 {
+                        self.logState("kb+0.45")
+                        self.logLayers("kb+0.45", resetTranslation: true)
+                    }
                 }
             }
         }
@@ -70,6 +74,18 @@ final class KTVRootController: UIViewController {
                                             object: nil, queue: .main, using: repin))
         observers.append(center.addObserver(forName: UIResponder.keyboardWillHideNotification,
                                             object: nil, queue: .main, using: repin))
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 转屏后（尤其是横屏启动/横屏打开）看一眼静态状态：这时没有键盘干扰
+        for t in [0.5, 1.5, 2.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                self.pinHost()
+                self.logState("static+\(t)")
+                self.logLayers("static+\(t)")
+            }
+        }
     }
 
     deinit {
@@ -135,6 +151,41 @@ final class KTVRootController: UIViewController {
                          sf.origin.x, sf.origin.y, sf.width, sf.height,
                          st.tx, st.ty)
         KTVLog.add("DIAG " + msg)
+    }
+
+    /// 把 SwiftUI 内容里真正的渲染层（CALayer 树）也过一遍：
+    /// 前面的量点全都稳定，说明位移不在视图的坐标/变换上，那就只能在这一层里。
+    /// 若真发现某层带着横向/纵向位移，当场把它清零（并记一行 RESET），
+    /// 这样这一版既能拿到证据，也有机会直接把画面钉住。
+    private func logLayers(_ tag: String, resetTranslation: Bool = false) {
+        guard KTVDiag.on else { return }
+        var lines = 0
+        func walk(_ layer: CALayer, _ depth: Int) {
+            guard depth <= 5, lines < 30 else { return }
+            let t = layer.transform
+            let p = layer.position
+            let b = layer.bounds
+            let tx = t.m41
+            let ty = t.m42
+            let moved = abs(tx) > 0.5 || abs(ty) > 0.5
+            if moved || depth <= 2 {
+                lines += 1
+                KTVLog.add(String(format: "LAYER %@ d%d %@ pos=(%.1f,%.1f) b=(%.1f,%.1f) t=(%.1f,%.1f)",
+                                  tag, depth, String(describing: type(of: layer)),
+                                  p.x, p.y, b.width, b.height, tx, ty))
+            }
+            if moved, resetTranslation {
+                layer.transform = CATransform3DIdentity
+                KTVLog.add(String(format: "RESET %@ d%d %@ t=(%.1f,%.1f) -> 0",
+                                  tag, depth, String(describing: type(of: layer)), tx, ty))
+            }
+            layer.sublayers?.forEach { walk($0, depth + 1) }
+        }
+        let rootLayer = view.window?.layer ?? view.layer
+        KTVLog.add(String(format: "LAYER %@ root=%@ sublayerTransform=(%.1f,%.1f)", tag,
+                          String(describing: type(of: rootLayer)),
+                          rootLayer.sublayerTransform.m41, rootLayer.sublayerTransform.m42))
+        walk(rootLayer, 0)
     }
 }
 
