@@ -91,6 +91,13 @@ final class KTVRootController: UIViewController {
     private func pinHost() {
         let target = view.window?.bounds ?? view.bounds
         guard target.width > 0, target.height > 0 else { return }
+        // 根控制器自己的 view 也要归零：万一系统用变换挪的是这一层
+        if view.transform != .identity {
+            view.transform = .identity
+        }
+        if !CATransform3DEqualToTransform(view.layer.transform, CATransform3DIdentity) {
+            view.layer.transform = CATransform3DIdentity
+        }
         if host.view.transform != .identity {
             host.view.transform = .identity
         }
@@ -113,11 +120,20 @@ final class KTVRootController: UIViewController {
         let b = host.view.bounds
         let t = host.view.transform
         let sa = host.view.safeAreaInsets
-        let msg = String(format: "%@ win=(%.0f,%.0f,%.0f,%.0f) f=(%.0f,%.0f,%.0f,%.0f) b=(%.0f,%.0f,%.0f,%.0f) t=(%.2f,%.2f) sa=(%.0f,%.0f,%.0f,%.0f)",
+        // 根控制器自己这一层、以及它的父视图（窗口里的容器），也要看有没有被挪
+        let vf = view.frame
+        let vt = view.transform
+        let sf = view.superview?.frame ?? .zero
+        let st = view.superview?.transform ?? .identity
+        let msg = String(format: "%@ win=(%.0f,%.0f,%.0f,%.0f) f=(%.0f,%.0f,%.0f,%.0f) b=(%.0f,%.0f,%.0f,%.0f) t=(%.2f,%.2f) sa=(%.0f,%.0f,%.0f,%.0f) vf=(%.0f,%.0f,%.0f,%.0f) vt=(%.2f,%.2f) sf=(%.0f,%.0f,%.0f,%.0f) st=(%.2f,%.2f)",
                          tag, win.origin.x, win.origin.y, win.width, win.height,
                          f.origin.x, f.origin.y, f.width, f.height,
                          b.origin.x, b.origin.y, b.width, b.height,
-                         t.tx, t.ty, sa.top, sa.left, sa.bottom, sa.right)
+                         t.tx, t.ty, sa.top, sa.left, sa.bottom, sa.right,
+                         vf.origin.x, vf.origin.y, vf.width, vf.height,
+                         vt.tx, vt.ty,
+                         sf.origin.x, sf.origin.y, sf.width, sf.height,
+                         st.tx, st.ty)
         KTVLog.add("DIAG " + msg)
     }
 }

@@ -50,6 +50,8 @@ struct RootView: View {
     @State private var fixedRight: CGFloat = 0
     /// 整页的宽高也量一次固定下来（只在没键盘、转屏、正常激活时刷新）
     @State private var pageSize: CGSize = UIScreen.main.bounds.size
+    /// 页面在窗口坐标里的真实纵向位置（诊断用：证明画面到底有没有真的动）
+    @State private var pageOriginY: CGFloat = 0
 
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -147,6 +149,9 @@ struct RootView: View {
         .onPreferenceChange(TopBarHeightKey.self) { h in
             if h > 0, abs(h - topBarHeight) > 0.5 { topBarHeight = h }
         }
+        .onPreferenceChange(PageFrameKey.self) { r in
+            if abs(r.minY - pageOriginY) > 0.5 { pageOriginY = r.minY }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !store.isFullscreenPlaying {
                 PlayerBar(player: store.player, showQueue: $showQueue, panel: $barPanel, compact: compact)
@@ -235,6 +240,12 @@ struct RootView: View {
         // 尺寸写死成整屏；外面再套一层“铺满”的容器并把安全区忽略掉，
         // 让这层容器的左上角就是屏幕左上角，页面按左上角对齐进去 —— 不多出、不偏位
         .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
+        // 诊断：量页面在窗口坐标里的真实位置，用来判断画面有没有真的被挪
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: PageFrameKey.self, value: geo.frame(in: .global))
+            }
+        )
         // 状态栏那条和左边那条（横屏时的灵动岛/圆角）铺成侧栏的颜色，不留一条别人的底色
         .overlay(alignment: .top) {
             Rectangle().fill(KTV.panel).frame(height: fixedTop).allowsHitTesting(false)
@@ -256,8 +267,8 @@ struct RootView: View {
             guard let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
             keyboardHeight = max(0, UIScreen.main.bounds.height - end.minY)
             if KTVDiag.on {
-                KTVLog.add(String(format: "DIAG page kb=%.0f size=(%.0f,%.0f) pad=(%.0f,%.0f,%.0f,%.0f)",
-                                  keyboardHeight, pageSize.width, pageSize.height,
+                KTVLog.add(String(format: "DIAG page kb=%.0f y=%.1f size=(%.0f,%.0f) pad=(%.0f,%.0f,%.0f,%.0f)",
+                                  keyboardHeight, pageOriginY, pageSize.width, pageSize.height,
                                   fixedTop, fixedBottom, fixedLeft, fixedRight))
             }
         }
@@ -319,6 +330,13 @@ struct RootView: View {
 private struct TopBarHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 61
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+private struct PageFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
         value = nextValue()
     }
 }
