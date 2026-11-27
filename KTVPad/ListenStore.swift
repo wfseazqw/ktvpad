@@ -1,6 +1,32 @@
 import Foundation
 import AVFoundation
 
+/// 播放方式：跟酷狗一样一组图标轮着换
+enum ListenPlayMode: Int, CaseIterable {
+    case repeatAll = 0   // 列表循环
+    case repeatOne = 1   // 单曲循环
+    case order = 2       // 顺序播放（播完最后一首就停）
+    case shuffle = 3     // 随机播放
+
+    var icon: String {
+        switch self {
+        case .repeatAll: return "repeat"
+        case .repeatOne: return "repeat.1"
+        case .order: return "arrow.right"
+        case .shuffle: return "shuffle"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .repeatAll: return "列表循环"
+        case .repeatOne: return "单曲循环"
+        case .order: return "顺序播放"
+        case .shuffle: return "随机播放"
+        }
+    }
+}
+
 /// 听歌模式的数据与播放状态：自己的队列、自己的播放器、自己的最近播放。
 ///
 /// 跟 K 歌那套（`QueueStore` + `PlayerController`）完全隔离：
@@ -18,10 +44,15 @@ final class ListenStore: ObservableObject {
     @Published var recent: [Song] = []
     /// 收藏（点爱心加进来），存在 ktv.listen.favorites
     @Published var favorites: [Song] = []
+    /// 播放方式，存在 ktv.listen.playMode，默认列表循环
+    @Published var playMode: ListenPlayMode = .repeatAll {
+        didSet { UserDefaults.standard.set(playMode.rawValue, forKey: modeKey) }
+    }
 
     private let player = ListenPlayer()
     private let recentKey = "ktv.listen.recent"
     private let favKey = "ktv.listen.favorites"
+    private let modeKey = "ktv.listen.playMode"
     private var playToken = UUID()
     /// 这一首已经试过“回落本地音轨”了没有，避免来回重试
     private var fallbackTried = false
@@ -34,12 +65,16 @@ final class ListenStore: ObservableObject {
     init() {
         recent = ListenStore.loadRecent()
         favorites = ListenStore.loadFavorites()
+        if let v = UserDefaults.standard.object(forKey: modeKey) as? Int,
+           let m = ListenPlayMode(rawValue: v) {
+            playMode = m
+        }
         player.onProgress = { [weak self] cur, dur in
             guard let self = self else { return }
             self.progress = cur
             if dur > 0.5 { self.duration = dur }
         }
-        player.onEnded = { [weak self] in self?.next() }
+        player.onEnded = { [weak self] in self?.advanceAuto() }
         player.onFailed = { [weak self] msg in self?.handlePlaybackFailure(msg) }
     }
 
@@ -65,17 +100,75 @@ final class ListenStore: ObservableObject {
         playCurrent()
     }
 
-    /// 最后一首之后回到第一首，跟 K 歌模式同一个规矩
+    /// 手动点“下一曲”
     func next() {
         guard !queue.isEmpty else { return }
+        if playMode == .shuffle {
+            nextRandom()
+            return
+        }
+        // 顺序播放到最后一首就不再往后走了
+        if playMode == .order && index + 1 >= queue.count {
+            status = "已经是最后一首了"
+            return
+        }
         index = (index + 1) % queue.count
         playCurrent()
     }
 
     func prev() {
         guard !queue.isEmpty else { return }
+        if playMode == .order && index <= 0 {
+            status = "已经是第一首了"
+            return
+        }
         index = index <= 0 ? queue.count - 1 : index - 1
         playCurrent()
+    }
+
+    /// 一首放完自动接着来（单曲循环就在这儿原地重播）
+    private func advanceAuto() {
+        guard !queue.isEmpty else { return }
+        switch playMode {
+        case .repeatOne:
+            playCurrent()
+        case .order:
+            if index + 1 < queue.count {
+                index += 1
+                playCurrent()
+            } else {
+                player.pause()
+                isPlaying = false
+                progress = duration
+                status = "已经是最后一首了"
+            }
+        case .shuffle:
+            nextRandom()
+        case .repeatAll:
+            index = (index + 1) % queue.count
+            playCurrent()
+        }
+    }
+
+    /// 随机挑一首，尽量不要跟正在放的这首重样
+    private func nextRandom() {
+        guard !queue.isEmpty else { return }
+        if queue.count == 1 {
+            playCurrent()
+            return
+        }
+        var i = Int.random(in: 0..<queue.count)
+        if i == index { i = (i + 1) % queue.count }
+        index = i
+        playCurrent()
+    }
+
+    /// 点播放方式那个图标：按 列表循环 → 单曲循环 → 顺序播放 → 随机播放 轮一圈
+    func cyclePlayMode() {
+        let all = ListenPlayMode.allCases
+        let i = all.firstIndex(of: playMode) ?? 0
+        playMode = all[(i + 1) % all.count]
+        status = "播放方式：\(playMode.label)"
     }
 
     func toggle() {

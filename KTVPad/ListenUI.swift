@@ -1051,6 +1051,19 @@ struct ListenNowPlaying: View {
 
     private var progressBar: some View {
         VStack(spacing: 6) {
+            // 进度条上方最左边：播放方式（列表循环 / 单曲循环 / 顺序 / 随机）
+            HStack(spacing: 0) {
+                Button { listen.cyclePlayMode() } label: {
+                    Image(systemName: listen.playMode.icon)
+                        .font(.system(size: 13))
+                        .foregroundColor(.white.opacity(0.55))
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 0)
+            }
+
             GeometryReader { geo in
                 let w = geo.size.width
                 let ratio = dragRatio ?? (listen.duration > 1 ? min(max(listen.progress / listen.duration, 0), 1) : 0)
