@@ -157,7 +157,13 @@ struct SettingsView: View {
                     .toggleStyle(SwitchToggleStyle(tint: KTV.accentFlat))
             }
 
-            Text("第一次切伴奏会先下 28MB 的分离模型，之后离线可用；分离按 5 秒一段算，界面上会显示进度。这里只决定默认值——点“切伴奏”弹出的面板里，随时能改选人声消除（快，但会漏人声）或人声分离。")
+            row("自动准备伴奏", detail: "开着：自动把已点列表里这次之后的三首先分离好，轮到它们时秒切；光听歌可以关掉") {
+                Toggle("", isOn: $store.autoSeparate)
+                    .labelsHidden()
+                    .toggleStyle(SwitchToggleStyle(tint: KTV.accentFlat))
+            }
+
+            Text("第一次切伴奏会先下 28MB 的分离模型，之后离线可用；分离按 5 秒一段算，界面上会显示进度。这里只决定默认值——点“切伴奏”弹出的面板里，随时能改选人声消除（快，但会漏人声）或人声分离。\n“自动准备伴奏”只影响后台提前算：关掉以后不会偷偷跑分离，但仍然可以随时点“切伴奏”手动分离当前这首。")
                 .font(.system(size: 11))
                 .foregroundColor(KTV.dim)
         }

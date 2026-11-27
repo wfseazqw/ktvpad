@@ -39,6 +39,14 @@ final class QueueStore: ObservableObject {
             if trueSeparation { prefetchUpcomingSeparations() } else { stopPrefetch() }
         }
     }
+    /// 自动准备伴奏：把已点列表里正在唱的这首后面最多三首先分离好，轮到它们时秒切。
+    /// 光听歌时关掉，省 CPU 和电；要唱歌再打开。手动切伴奏不受这个开关影响。
+    @Published var autoSeparate: Bool = true {
+        didSet {
+            UserDefaults.standard.set(autoSeparate, forKey: "ktv.autoSeparate")
+            if autoSeparate { prefetchUpcomingSeparations() } else { stopPrefetch() }
+        }
+    }
 
     let player = PlayerController()
     private let service = BiliService.shared
@@ -72,6 +80,9 @@ final class QueueStore: ObservableObject {
         }
         if let saved = d.object(forKey: "ktv.trueSeparation") {
             trueSeparation = d.bool(forKey: "ktv.trueSeparation")
+        }
+        if let saved = d.object(forKey: "ktv.autoSeparate") {
+            autoSeparate = d.bool(forKey: "ktv.autoSeparate")
         }
         if let saved = d.dictionary(forKey: "ktv.paired") {
             var m: [String: String] = [:]
@@ -524,6 +535,8 @@ final class QueueStore: ObservableObject {
     func prefetchUpcomingSeparations() {
         // 只有“人声分离”模式才需要预分离；设成左右声道消音的话没有可提前算的东西
         guard trueSeparation else { return }
+        // 设置里关掉“自动准备伴奏”就彻底不预分离：光听歌的时候不该占着分离引擎
+        guard autoSeparate else { return }
         // 手动分离正在跑的时候不插队，等它算完（换歌时会重新规划）
         guard separatingBvid == nil else { return }
         guard !queue.isEmpty, currentIndex >= 0, currentIndex < queue.count else { return }
@@ -541,6 +554,7 @@ final class QueueStore: ObservableObject {
             }
             while self.prefetchGeneration == gen {
                 guard self.trueSeparation,
+                      self.autoSeparate,
                       self.separatingBvid == nil,
                       self.currentIndex >= 0,
                       self.currentIndex < self.queue.count else { return }
