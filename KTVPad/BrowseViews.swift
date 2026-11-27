@@ -549,7 +549,7 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
     var onHit: ((CGPoint) -> Void)?
     var onTapIndex: ((Int) -> Void)?
     var onDragBegin: ((CGPoint, CGFloat) -> Void)?
-    var onDragEnd: ((CGFloat) -> Void)?
+    var onDragEnd: ((CGFloat, Int) -> Void)?
 
     var step: CGFloat = 0
     var sideInset: CGFloat = 0
@@ -627,10 +627,11 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
         if abs(velocity) > 220 {
             page += velocity > 0 ? -0.4 : 0.4
         }
-        let snap = min(max(0, page.rounded() * step), maxOffset)
+        let snapped = min(max(0, page.rounded()), maxOffset / step)
+        let snap = snapped * step
         setContentOffset(CGPoint(x: snap, y: 0), animated: true)
         manualDragging = false
-        onDragEnd?(snap)
+        onDragEnd?(snap, Int(snapped))
     }
 
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
@@ -662,7 +663,10 @@ private struct BannerPager: UIViewRepresentable {
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         private var writing = false
         var lastHitLog: TimeInterval = 0
-        private var lastMoveLog: TimeInterval = 0
+        /// 托管内容的“渲染输入”指纹：只有它变了才重建 SwiftUI 内容。
+        /// 否则每来一次 updateUIView（比如页码、圆点变化）都要把整块 1740×158 的卡片树重新构建一遍，
+        /// 那一下就是手指滑到一半顿住的直接原因。
+        var lastBuildKey = ""
 
         init(_ parent: BannerPager) {
             self.parent = parent
@@ -714,20 +718,23 @@ private struct BannerPager: UIViewRepresentable {
 
         func scrollViewDidScroll(_ sv: UIScrollView) {
             guard step > 0, !parent.banners.isEmpty else { return }
+            // 手指还在自己拖的时候不回写 SwiftUI：页码恰好在滑过一半时变化，
+            // 一旦在这里写 index，外面就会立刻重建整块卡片树 —— 表现就是“走一半卡一下”。
+            // 页码、圆点、缩小效果统一等松手那一刻再一次性对齐。
+            if let pager = sv as? PagerScrollView, pager.manualDragging { return }
             let idx = max(0, min(parent.banners.count - 1, Int((sv.contentOffset.x / step).rounded())))
-            if KTVDiag.on {
-                let now = Date().timeIntervalSince1970
-                if now - lastMoveLog > 0.15 {
-                    lastMoveLog = now
-                    KTVLog.add(String(format: "PAGER move offset=%.0f idx=%d", sv.contentOffset.x, idx))
-                }
-            }
             guard !writing, idx != parent.index else { return }
             writing = true
             DispatchQueue.main.async {
                 self.parent.index = idx
                 self.writing = false
             }
+        }
+
+        func rebuildIfNeeded(_ key: String) {
+            guard key != lastBuildKey else { return }
+            lastBuildKey = key
+            host.rootView = buildRoot()
         }
     }
 
@@ -765,9 +772,15 @@ private struct BannerPager: UIViewRepresentable {
                               touch.x, touch.y,
                               UIScreen.main.bounds.width, UIScreen.main.bounds.height))
         }
-        sv.onDragEnd = { [weak c] snap in
-            guard let c = c, KTVDiag.on else { return }
-            KTVLog.add(String(format: "PAGER end snap=%.0f", snap))
+        sv.onDragEnd = { [weak c] snap, page in
+            if KTVDiag.on {
+                KTVLog.add(String(format: "PAGER end snap=%.0f page=%d", snap, page))
+            }
+            guard let c = c else { return }
+            if c.parent.index != page {
+                c.lastBuildKey = ""
+                c.parent.index = page
+            }
         }
         sv.onTapIndex = { [weak c] i in
             guard let c = c, i >= 0, i < c.parent.banners.count else { return }
@@ -790,8 +803,11 @@ private struct BannerPager: UIViewRepresentable {
         guard let sv = raw as? PagerScrollView else { return }
         let c = context.coordinator
         c.parent = self
-        c.host.rootView = c.buildRoot()
         syncGeometry(sv, c)
+        if !sv.manualDragging {
+            let key = "\(banners.count)|\(Int(cardWidth))|\(Int(cardHeight))|\(compact ? 1 : 0)|\(Int(sideInset))|\(Int(spacing))|\(index)|\(banners.map { $0.image }.joined(separator: ","))"
+            c.rebuildIfNeeded(key)
+        }
 
         let size = CGSize(width: c.contentWidth, height: cardHeight)
         if abs(sv.contentSize.width - size.width) > 0.5 || abs(sv.contentSize.height - size.height) > 0.5 {
