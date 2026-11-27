@@ -59,13 +59,12 @@ final class KTVRootController: UIViewController {
             guard let self = self else { return }
             self.pinHost()
             self.logState("kb-start")
-            self.logLayers("kb-start")
             for t in [0.02, 0.06, 0.12, 0.2, 0.32, 0.45] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + t) {
                     self.pinHost()
                     if t == 0.45 {
                         self.logState("kb+0.45")
-                        self.logLayers("kb+0.45", resetTranslation: true)
+                        self.probeTree("kb+0.45")
                     }
                 }
             }
@@ -78,12 +77,22 @@ final class KTVRootController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // 转屏后（尤其是横屏启动/横屏打开）看一眼静态状态：这时没有键盘干扰
-        for t in [0.5, 1.5, 2.5] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+        sampleStatic("static")
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        sampleStatic("rot")
+    }
+
+    /// 静止状态下连续采样 6 秒（每秒一次）：横屏“一直偏上”这种不会自己消失的偏移，
+    /// 只有在这个窗口里才抓得到；键盘事件那一刻是抓不到的
+    private func sampleStatic(_ tag: String) {
+        for i in 0..<6 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) + 0.3) {
                 self.pinHost()
-                self.logState("static+\(t)")
-                self.logLayers("static+\(t)")
+                self.logState("\(tag)+\(i)s")
+                self.probeTree("\(tag)+\(i)s", full: (i == 0 || i == 5))
             }
         }
     }
@@ -151,43 +160,66 @@ final class KTVRootController: UIViewController {
                          sf.origin.x, sf.origin.y, sf.width, sf.height,
                          st.tx, st.ty)
         KTVLog.add("DIAG " + msg)
+        // 窗口自己有没有被搬走/缩放：这一层以前从来没量过。
+        // 窗口一挪，里面所有东西“相对窗口”都还是 0，但屏幕上整片都偏了。
+        if let w = view.window {
+            KTVLog.add(String(format: "WIN %@ frame=(%.1f,%.1f,%.1f,%.1f) center=(%.1f,%.1f) t=(%.2f,%.2f) bo=(%.1f,%.1f) level=%.1f hidden=%d",
+                              tag, w.frame.origin.x, w.frame.origin.y, w.frame.width, w.frame.height,
+                              w.center.x, w.center.y, w.transform.tx, w.transform.ty,
+                              w.bounds.origin.x, w.bounds.origin.y, w.windowLevel, w.isHidden ? 1 : 0))
+            KTVLog.add(String(format: "SCREEN %@ bounds=(%.1f,%.1f,%.1f,%.1f) scale=%.2f",
+                              tag, UIScreen.main.bounds.origin.x, UIScreen.main.bounds.origin.y,
+                              UIScreen.main.bounds.width, UIScreen.main.bounds.height,
+                              UIScreen.main.scale))
+        }
     }
 
-    /// 把 SwiftUI 内容里真正的渲染层（CALayer 树）也过一遍：
-    /// 前面的量点全都稳定，说明位移不在视图的坐标/变换上，那就只能在这一层里。
-    /// 若真发现某层带着横向/纵向位移，当场把它清零（并记一行 RESET），
-    /// 这样这一版既能拿到证据，也有机会直接把画面钉住。
-    private func logLayers(_ tag: String, resetTranslation: Bool = false) {
+    /// 整棵图层树（不限深度）走一遍，并且每个层同时读“模型值”和“真正被合成的渲染值”。
+    /// 模型层归零、画面却偏着 —— 只可能是渲染值和模型值不一样。
+    private func probeTree(_ tag: String, full: Bool = true) {
         guard KTVDiag.on else { return }
-        var lines = 0
+        var treeLines = 0
+        var diffs = 0
+        var visited = 0
         func walk(_ layer: CALayer, _ depth: Int) {
-            guard depth <= 5, lines < 30 else { return }
-            let t = layer.transform
-            let p = layer.position
+            guard depth <= 20, visited < 3000 else { return }
+            visited += 1
+            let cls = String(String(describing: type(of: layer)).prefix(18))
             let b = layer.bounds
-            let tx = t.m41
-            let ty = t.m42
-            let moved = abs(tx) > 0.5 || abs(ty) > 0.5
-            // bounds.origin 是另一条看不见的位移通道：位置不变、画的内容整体偏了
-            let shiftedBounds = abs(b.origin.x) > 0.5 || abs(b.origin.y) > 0.5
-            if moved || shiftedBounds || depth <= 2 {
-                lines += 1
-                KTVLog.add(String(format: "LAYER %@ d%d %@ pos=(%.1f,%.1f) b=(%.1f,%.1f) bo=(%.1f,%.1f) t=(%.1f,%.1f)",
-                                  tag, depth, String(describing: type(of: layer)),
-                                  p.x, p.y, b.width, b.height,
-                                  b.origin.x, b.origin.y, tx, ty))
+            let p = layer.position
+            let t = layer.transform
+            if full, depth <= 10, treeLines < 70 {
+                treeLines += 1
+                KTVLog.add(String(format: "TREE %@ d%d %@ pos=(%.1f,%.1f) b=(%.1f,%.1f) bo=(%.1f,%.1f) t=(%.1f,%.1f) sub=%.1f",
+                                  tag, depth, cls,
+                                  p.x, p.y, b.width, b.height, b.origin.x, b.origin.y,
+                                  t.m41, t.m42, layer.sublayerTransform.m42))
             }
-            if moved, resetTranslation {
-                layer.transform = CATransform3DIdentity
-                KTVLog.add(String(format: "RESET %@ d%d %@ t=(%.1f,%.1f) -> 0",
-                                  tag, depth, String(describing: type(of: layer)), tx, ty))
+            // 还挂着没跑完/没被移除的动画：模型值归零、画面偏着，最常见的来源就是它
+            if let keys = layer.animationKeys(), !keys.isEmpty, diffs < 25 {
+                diffs += 1
+                KTVLog.add("ANIM \(tag) d\(depth) \(cls) n=\(keys.count) keys=\(keys.prefix(4).joined(separator: ","))")
+            }
+            // 渲染值：真正被合成的那个数（模型层归零时，这里要是偏的，就是它）
+            if let pres = layer.presentation(), diffs < 25 {
+                let pb = pres.bounds
+                let pp = pres.position
+                let pt = pres.transform
+                let dx = abs(pp.x - p.x)
+                let dy = abs(pp.y - p.y)
+                let dbo = abs(pb.origin.y - b.origin.y)
+                let dt = abs(pt.m42 - t.m42)
+                if dx > 0.5 || dy > 0.5 || dbo > 0.5 || dt > 0.5 {
+                    diffs += 1
+                    KTVLog.add(String(format: "PDIFF %@ d%d %@ model pos=(%.1f,%.1f) bo=(%.1f,%.1f) t=(%.1f,%.1f) | pres pos=(%.1f,%.1f) bo=(%.1f,%.1f) t=(%.1f,%.1f)",
+                                      tag, depth, cls,
+                                      p.x, p.y, b.origin.x, b.origin.y, t.m41, t.m42,
+                                      pp.x, pp.y, pb.origin.x, pb.origin.y, pt.m41, pt.m42))
+                }
             }
             layer.sublayers?.forEach { walk($0, depth + 1) }
         }
         let rootLayer = view.window?.layer ?? view.layer
-        KTVLog.add(String(format: "LAYER %@ root=%@ sublayerTransform=(%.1f,%.1f)", tag,
-                          String(describing: type(of: rootLayer)),
-                          rootLayer.sublayerTransform.m41, rootLayer.sublayerTransform.m42))
         walk(rootLayer, 0)
     }
 }
