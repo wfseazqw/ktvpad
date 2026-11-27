@@ -443,6 +443,10 @@ struct RecommendView: View {
                 let vw = geo.size.width
                 let cw = cardWidth(vw)
 
+                // 这里必须给死尺寸：宽高都等于容器本身。
+                // 之前是 .frame(height:) 再套 .frame(maxHeight: .infinity, alignment: .center)，
+                // 也就是“固定尺寸 + 展开边界”——SwiftUI 会自己去推断对齐和命中区域，
+                // iPad 键盘顶页那次就是被这套推断搞的，不要在这个位置再留这种写法。
                 BannerPager(banners: banners,
                             compact: compact,
                             cardWidth: cw,
@@ -451,8 +455,7 @@ struct RecommendView: View {
                             spacing: 12,
                             index: $bannerIndex,
                             onSelect: { onRun($0.keyword) })
-                    .frame(height: cardHeight)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .frame(width: vw, height: cardHeight)
                     .overlay(alignment: .leading) {
                         if !compact { arrow(-1) }
                     }
@@ -460,7 +463,7 @@ struct RecommendView: View {
                         if !compact { arrow(1) }
                     }
             }
-            .frame(height: cardHeight + 12)
+            .frame(height: cardHeight)
 
             HStack(spacing: 6) {
                 ForEach(banners.indices, id: \.self) { i in
@@ -533,18 +536,112 @@ struct BannerCard: View {
 
 /// 系统原生的横向分页容器。
 ///
-/// 之前是“自己算位移 + SwiftUI DragGesture”，那个手势争不过页面的竖向滚动——
-/// 手机横屏上整块区域都划不动（点得着、拖不进手势）。这里换成真正的横向 `UIScrollView`：
-/// 横向和竖向交给系统按方向各自仲裁，横屏、竖屏、iPad 走的是同一套系统行为。
-/// 记录“触摸到底有没有落到这块视图上”的探针容器。
-/// hitTest 是触摸进入视图的第一道门：只要手指落在它的边界里，这个方法一定会被调用；
-/// 没被调用就说明上面压着别的东西，后面的手势/滚动再怎么改都没用。
-private final class PagerScrollView: UIScrollView {
+/// 1.12.7 换成了真正的横向 `UIScrollView`：拖动确实能进来，但 1.12.8 的日志给出一个更硬的结论——
+/// 滚动视图自身 bounds 是 684×158（对的），而所有能拖动的手指起点都落在它最上面 30 来 pt 里，
+/// 更靠下的手指连这个视图的 hitTest 都进不来。也就是说 SwiftUI 给这个 representable 算出来的
+/// 命中矩形，跟它实际渲染出来的尺寸对不上（渲染 158，命中只有顶上一条）。
+///
+/// 那就不把触摸交给 SwiftUI 的命中：拖动和点击都挂到窗口自己身上（窗口是所有视图的祖先，
+/// 只要手指在这个 app 的屏幕上，触摸一定会送到它），再用“这一下是不是落在横幅的窗口矩形里”
+/// 当闸门；进了闸门就由我们自己改 `contentOffset`，滚到哪一页、点的是哪张卡都由我们算。
+/// 这样一来，SwiftUI 那层的命中矩形对不对都无所谓了。
+private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
     var onHit: ((CGPoint) -> Void)?
+    var onTapIndex: ((Int) -> Void)?
+    var onDragBegin: ((CGPoint, CGFloat) -> Void)?
+    var onDragEnd: ((CGFloat) -> Void)?
+
+    var step: CGFloat = 0
+    var sideInset: CGFloat = 0
+    var cardWidth: CGFloat = 0
+    var maxOffset: CGFloat = 0
+    private(set) var manualDragging = false
+
+    private weak var panHook: UIPanGestureRecognizer?
+    private weak var tapHook: UITapGestureRecognizer?
+    private var dragStart: CGFloat = 0
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         onHit?(point)
         return super.hitTest(point, with: event)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if window != nil {
+            KTVProbe.pagerRect = convert(bounds, to: nil)
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let win = window, panHook == nil else { return }
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.delegate = self
+        win.addGestureRecognizer(pan)
+        panHook = pan
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+        tap.delegate = self
+        win.addGestureRecognizer(tap)
+        tapHook = tap
+    }
+
+    deinit {
+        if let g = panHook { g.view?.removeGestureRecognizer(g) }
+        if let g = tapHook { g.view?.removeGestureRecognizer(g) }
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01, window != nil else { return false }
+        return convert(bounds, to: nil).contains(touch.location(in: nil))
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        return true
+    }
+
+    @objc private func handlePan(_ g: UIPanGestureRecognizer) {
+        switch g.state {
+        case .began:
+            manualDragging = true
+            dragStart = contentOffset.x
+            onDragBegin?(g.location(in: nil), dragStart)
+        case .changed:
+            let over: CGFloat = 34
+            var x = dragStart - g.translation(in: nil).x
+            x = max(-over, min(maxOffset + over, x))
+            contentOffset = CGPoint(x: x, y: 0)
+        case .ended, .cancelled:
+            snapTo(velocity: g.velocity(in: nil).x)
+        default:
+            break
+        }
+    }
+
+    private func snapTo(velocity: CGFloat) {
+        guard step > 0 else { return }
+        var page = contentOffset.x / step
+        if abs(velocity) > 220 {
+            page += velocity > 0 ? -0.4 : 0.4
+        }
+        let snap = min(max(0, page.rounded() * step), maxOffset)
+        setContentOffset(CGPoint(x: snap, y: 0), animated: true)
+        manualDragging = false
+        onDragEnd?(snap)
+    }
+
+    @objc private func handleTap(_ g: UITapGestureRecognizer) {
+        guard step > 0 else { return }
+        let x = g.location(in: self).x   // 内容坐标（已经含 contentOffset）
+        guard x >= sideInset else { return }
+        let i = Int(floor((x - sideInset) / step))
+        guard i >= 0 else { return }
+        let left = sideInset + CGFloat(i) * step
+        guard x >= left, x <= left + cardWidth else { return }
+        onTapIndex?(i)
     }
 }
 
@@ -574,9 +671,7 @@ private struct BannerPager: UIViewRepresentable {
             host.view.translatesAutoresizingMaskIntoConstraints = true
             host.view.autoresizingMask = []
             host.view.insetsLayoutMarginsFromSafeArea = false
-            // 卡片里的 SwiftUI 内容不再接触摸：触摸全部留给滚动视图自己，
-            // 点击由下面的 UITapGestureRecognizer 接管。以前手指按在卡片图片上时，
-            // 先被里面那层 SwiftUI（每张卡的点击手势）接走，滚动视图只能吃剩下的边角。
+            // 卡片里的 SwiftUI 内容不接触摸：点击和拖动统一由外层算，内部只要渲染
             host.view.isUserInteractionEnabled = false
             if #available(iOS 16.4, *) {
                 host.safeAreaRegions = []
@@ -634,41 +729,13 @@ private struct BannerPager: UIViewRepresentable {
                 self.writing = false
             }
         }
+    }
 
-        func scrollViewWillBeginDragging(_ sv: UIScrollView) {
-            guard KTVDiag.on else { return }
-            let rect = sv.convert(sv.bounds, to: nil)
-            let touch = sv.panGestureRecognizer.location(in: nil)
-            KTVLog.add(String(format: "PAGER drag begin offset=%.0f step=%.0f bounds=(%.0f,%.0f) rect=(%.0f,%.0f,%.0f,%.0f) touch=(%.0f,%.0f) screen=(%.0f,%.0f)",
-                              sv.contentOffset.x, step, sv.bounds.width, sv.bounds.height,
-                              rect.origin.x, rect.origin.y, rect.width, rect.height,
-                              touch.x, touch.y,
-                              UIScreen.main.bounds.width, UIScreen.main.bounds.height))
-        }
-
-        /// 点击卡片：按手指落在内容坐标里的位置算出是哪一张，再交给外面去跑搜索
-        @objc func onTap(_ g: UITapGestureRecognizer) {
-            guard let sv = g.view as? UIScrollView, step > 0, !parent.banners.isEmpty else { return }
-            let x = g.location(in: sv).x + sv.contentOffset.x
-            let i = Int(floor((x - parent.sideInset) / step))
-            guard i >= 0, i < parent.banners.count else { return }
-            let left = parent.sideInset + CGFloat(i) * step
-            guard x >= left, x <= left + parent.cardWidth else { return }
-            if KTVDiag.on {
-                KTVLog.add(String(format: "PAGER tap i=%d x=%.0f cur=%d", i, x, parent.index))
-            }
-            parent.onSelect(parent.banners[i])
-        }
-
-        func scrollViewWillEndDragging(_ sv: UIScrollView,
-                                       withVelocity velocity: CGPoint,
-                                       targetContentOffset: UnsafeMutablePointer<CGPoint>) {
-            guard step > 0 else { return }
-            let snapped = min(max(0, (targetContentOffset.pointee.x / step).rounded() * step), maxOffset)
-            targetContentOffset.pointee = CGPoint(x: snapped, y: 0)
-            guard KTVDiag.on else { return }
-            KTVLog.add(String(format: "PAGER end v=%.0f snap=%.0f", velocity.x, snapped))
-        }
+    private func syncGeometry(_ sv: PagerScrollView, _ c: Coordinator) {
+        sv.step = c.step
+        sv.sideInset = sideInset
+        sv.cardWidth = cardWidth
+        sv.maxOffset = c.maxOffset
     }
 
     func makeUIView(context: Context) -> UIScrollView {
@@ -676,22 +743,39 @@ private struct BannerPager: UIViewRepresentable {
         let sv = PagerScrollView()
         sv.showsHorizontalScrollIndicator = false
         sv.showsVerticalScrollIndicator = false
-        sv.alwaysBounceHorizontal = true
+        sv.alwaysBounceHorizontal = false
         sv.alwaysBounceVertical = false
         sv.contentInsetAdjustmentBehavior = .never
-        sv.decelerationRate = .fast
         sv.backgroundColor = .clear
-        sv.delaysContentTouches = false
-        sv.canCancelContentTouches = true
+        // 位移由窗口级手势自己写 contentOffset，不让 UIScrollView 自带的 pan 再插一手
+        sv.isScrollEnabled = false
         sv.delegate = c
+        syncGeometry(sv, c)
+
         sv.onHit = { [weak c] p in
             guard let c = c, KTVDiag.on else { return }
-            let now = Date().timeIntervalSince1970
-            guard now - c.lastHitLog > 0.4 else { return }
-            c.lastHitLog = now
+            c.lastHitLog = Date().timeIntervalSince1970
             KTVLog.add(String(format: "PAGER hit p=(%.0f,%.0f)", p.x, p.y))
         }
-        sv.addGestureRecognizer(UITapGestureRecognizer(target: c, action: #selector(Coordinator.onTap(_:))))
+        sv.onDragBegin = { [weak c] touch, offset in
+            guard let c = c, KTVDiag.on else { return }
+            let rect = KTVProbe.pagerRect
+            KTVLog.add(String(format: "PAGER drag begin offset=%.0f step=%.0f rect=(%.0f,%.0f,%.0f,%.0f) touch=(%.0f,%.0f) screen=(%.0f,%.0f)",
+                              offset, c.step, rect.origin.x, rect.origin.y, rect.width, rect.height,
+                              touch.x, touch.y,
+                              UIScreen.main.bounds.width, UIScreen.main.bounds.height))
+        }
+        sv.onDragEnd = { [weak c] snap in
+            guard let c = c, KTVDiag.on else { return }
+            KTVLog.add(String(format: "PAGER end snap=%.0f", snap))
+        }
+        sv.onTapIndex = { [weak c] i in
+            guard let c = c, i >= 0, i < c.parent.banners.count else { return }
+            if KTVDiag.on {
+                KTVLog.add(String(format: "PAGER tap i=%d", i))
+            }
+            c.parent.onSelect(c.parent.banners[i])
+        }
 
         c.host.rootView = c.buildRoot()
         let size = CGSize(width: c.contentWidth, height: cardHeight)
@@ -702,10 +786,12 @@ private struct BannerPager: UIViewRepresentable {
         return sv
     }
 
-    func updateUIView(_ sv: UIScrollView, context: Context) {
+    func updateUIView(_ raw: UIScrollView, context: Context) {
+        guard let sv = raw as? PagerScrollView else { return }
         let c = context.coordinator
         c.parent = self
         c.host.rootView = c.buildRoot()
+        syncGeometry(sv, c)
 
         let size = CGSize(width: c.contentWidth, height: cardHeight)
         if abs(sv.contentSize.width - size.width) > 0.5 || abs(sv.contentSize.height - size.height) > 0.5 {
@@ -716,8 +802,8 @@ private struct BannerPager: UIViewRepresentable {
             }
         }
 
-        // 页码被外面改（点圆点、点箭头）时，滚到对应那一页
-        guard !sv.isDragging, !sv.isDecelerating else { return }
+        // 手指正在自己拖的时候，别把 offset 抢回去
+        guard !sv.isDragging, !sv.isDecelerating, !sv.manualDragging else { return }
         let target = min(CGFloat(index) * c.step, c.maxOffset)
         if abs(sv.contentOffset.x - target) > 1 {
             sv.setContentOffset(CGPoint(x: target, y: 0), animated: true)

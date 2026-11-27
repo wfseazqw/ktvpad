@@ -1,6 +1,45 @@
 import SwiftUI
 import UIKit
 
+// MARK: - 横幅坐标 / 窗口触摸探针
+
+/// 跨文件共享的横幅坐标：横幅视图每次布局把自身的窗口矩形写到这里。
+/// 窗口级手势闸门和触摸探针都靠它判断“这一下到底有没有落在横幅上”。
+enum KTVProbe {
+    static var pagerRect: CGRect = .zero
+}
+
+/// 带触摸落点探针的窗口。
+///
+/// 挂在这一层的手势一定能收到整屏的触摸（窗口是所有视图的祖先，触摸必然经过它），
+/// 跟 SwiftUI 内部算出来的命中矩形对不对无关。这也是绕开“SwiftUI 命中矩形只有顶上一条”
+/// 唯一的办法：命中区域我们自己按窗口坐标算，自己判断。
+final class KTVProbeWindow: UIWindow {
+    override func sendEvent(_ event: UIEvent) {
+        if KTVDiag.on, event.type == .touches,
+           let t = event.allTouches?.first, t.phase == .began {
+            let p = t.location(in: self)
+            var chain: [String] = []
+            var v = hitTest(p, with: event)
+            while let cur = v, chain.count < 4 {
+                let full = NSStringFromClass(type(of: cur))
+                let short: String
+                if let dot = full.lastIndex(of: ".") {
+                    short = String(full[full.index(after: dot)...])
+                } else {
+                    short = full
+                }
+                chain.append(short.count > 46 ? String(short.prefix(46)) : short)
+                v = cur.superview
+            }
+            KTVLog.add(String(format: "TOUCH p=(%.0f,%.0f) inPager=%d hit=%@",
+                              p.x, p.y, KTVProbe.pagerRect.contains(p) ? 1 : 0,
+                              chain.joined(separator: "<")))
+        }
+        super.sendEvent(event)
+    }
+}
+
 // MARK: - 场景入口
 
 /// 自己创建窗口，根视图控制器换成我们自己的 KTVRootController。
@@ -12,7 +51,7 @@ final class KTVSceneDelegate: UIResponder, UIWindowSceneDelegate {
                willConnectTo session: UISceneSession,
                options connectionOptions: UIScene.ConnectionOptions) {
         guard let ws = scene as? UIWindowScene else { return }
-        let win = UIWindow(windowScene: ws)
+        let win = KTVProbeWindow(windowScene: ws)
         win.overrideUserInterfaceStyle = .dark
         win.backgroundColor = .black
         win.rootViewController = KTVRootController()
