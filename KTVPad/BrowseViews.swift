@@ -536,6 +536,18 @@ struct BannerCard: View {
 /// 之前是“自己算位移 + SwiftUI DragGesture”，那个手势争不过页面的竖向滚动——
 /// 手机横屏上整块区域都划不动（点得着、拖不进手势）。这里换成真正的横向 `UIScrollView`：
 /// 横向和竖向交给系统按方向各自仲裁，横屏、竖屏、iPad 走的是同一套系统行为。
+/// 记录“触摸到底有没有落到这块视图上”的探针容器。
+/// hitTest 是触摸进入视图的第一道门：只要手指落在它的边界里，这个方法一定会被调用；
+/// 没被调用就说明上面压着别的东西，后面的手势/滚动再怎么改都没用。
+private final class PagerScrollView: UIScrollView {
+    var onHit: ((CGPoint) -> Void)?
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        onHit?(point)
+        return super.hitTest(point, with: event)
+    }
+}
+
 private struct BannerPager: UIViewRepresentable {
     let banners: [BannerItem]
     let compact: Bool
@@ -552,6 +564,8 @@ private struct BannerPager: UIViewRepresentable {
         var parent: BannerPager
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         private var writing = false
+        var lastHitLog: TimeInterval = 0
+        private var lastMoveLog: TimeInterval = 0
 
         init(_ parent: BannerPager) {
             self.parent = parent
@@ -560,6 +574,10 @@ private struct BannerPager: UIViewRepresentable {
             host.view.translatesAutoresizingMaskIntoConstraints = true
             host.view.autoresizingMask = []
             host.view.insetsLayoutMarginsFromSafeArea = false
+            // 卡片里的 SwiftUI 内容不再接触摸：触摸全部留给滚动视图自己，
+            // 点击由下面的 UITapGestureRecognizer 接管。以前手指按在卡片图片上时，
+            // 先被里面那层 SwiftUI（每张卡的点击手势）接走，滚动视图只能吃剩下的边角。
+            host.view.isUserInteractionEnabled = false
             if #available(iOS 16.4, *) {
                 host.safeAreaRegions = []
             }
@@ -600,9 +618,16 @@ private struct BannerPager: UIViewRepresentable {
         }
 
         func scrollViewDidScroll(_ sv: UIScrollView) {
-            guard !writing, step > 0, !parent.banners.isEmpty else { return }
+            guard step > 0, !parent.banners.isEmpty else { return }
             let idx = max(0, min(parent.banners.count - 1, Int((sv.contentOffset.x / step).rounded())))
-            guard idx != parent.index else { return }
+            if KTVDiag.on {
+                let now = Date().timeIntervalSince1970
+                if now - lastMoveLog > 0.15 {
+                    lastMoveLog = now
+                    KTVLog.add(String(format: "PAGER move offset=%.0f idx=%d", sv.contentOffset.x, idx))
+                }
+            }
+            guard !writing, idx != parent.index else { return }
             writing = true
             DispatchQueue.main.async {
                 self.parent.index = idx
@@ -612,9 +637,27 @@ private struct BannerPager: UIViewRepresentable {
 
         func scrollViewWillBeginDragging(_ sv: UIScrollView) {
             guard KTVDiag.on else { return }
-            KTVLog.add(String(format: "PAGER drag begin offset=%.0f step=%.0f bounds=(%.0f,%.0f) screen=(%.0f,%.0f)",
+            let rect = sv.convert(sv.bounds, to: nil)
+            let touch = sv.panGestureRecognizer.location(in: nil)
+            KTVLog.add(String(format: "PAGER drag begin offset=%.0f step=%.0f bounds=(%.0f,%.0f) rect=(%.0f,%.0f,%.0f,%.0f) touch=(%.0f,%.0f) screen=(%.0f,%.0f)",
                               sv.contentOffset.x, step, sv.bounds.width, sv.bounds.height,
+                              rect.origin.x, rect.origin.y, rect.width, rect.height,
+                              touch.x, touch.y,
                               UIScreen.main.bounds.width, UIScreen.main.bounds.height))
+        }
+
+        /// 点击卡片：按手指落在内容坐标里的位置算出是哪一张，再交给外面去跑搜索
+        @objc func onTap(_ g: UITapGestureRecognizer) {
+            guard let sv = g.view as? UIScrollView, step > 0, !parent.banners.isEmpty else { return }
+            let x = g.location(in: sv).x + sv.contentOffset.x
+            let i = Int(floor((x - parent.sideInset) / step))
+            guard i >= 0, i < parent.banners.count else { return }
+            let left = parent.sideInset + CGFloat(i) * step
+            guard x >= left, x <= left + parent.cardWidth else { return }
+            if KTVDiag.on {
+                KTVLog.add(String(format: "PAGER tap i=%d x=%.0f cur=%d", i, x, parent.index))
+            }
+            parent.onSelect(parent.banners[i])
         }
 
         func scrollViewWillEndDragging(_ sv: UIScrollView,
@@ -630,7 +673,7 @@ private struct BannerPager: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIScrollView {
         let c = context.coordinator
-        let sv = UIScrollView()
+        let sv = PagerScrollView()
         sv.showsHorizontalScrollIndicator = false
         sv.showsVerticalScrollIndicator = false
         sv.alwaysBounceHorizontal = true
@@ -638,7 +681,17 @@ private struct BannerPager: UIViewRepresentable {
         sv.contentInsetAdjustmentBehavior = .never
         sv.decelerationRate = .fast
         sv.backgroundColor = .clear
+        sv.delaysContentTouches = false
+        sv.canCancelContentTouches = true
         sv.delegate = c
+        sv.onHit = { [weak c] p in
+            guard let c = c, KTVDiag.on else { return }
+            let now = Date().timeIntervalSince1970
+            guard now - c.lastHitLog > 0.4 else { return }
+            c.lastHitLog = now
+            KTVLog.add(String(format: "PAGER hit p=(%.0f,%.0f)", p.x, p.y))
+        }
+        sv.addGestureRecognizer(UITapGestureRecognizer(target: c, action: #selector(Coordinator.onTap(_:))))
 
         c.host.rootView = c.buildRoot()
         let size = CGSize(width: c.contentWidth, height: cardHeight)
