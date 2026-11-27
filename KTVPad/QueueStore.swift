@@ -511,13 +511,10 @@ final class QueueStore: ObservableObject {
         }
         let target = currentIndex + 1
         if target >= queue.count {
-            if auto {
-                // 没有新歌进来就回到第一首接着唱，一直循环；不去搜推荐续歌
-                currentIndex = 0
-                playCurrent()
-            } else {
-                status = "已经是最后一首了"
-            }
+            // 唱到最后一首之后绕回第一首接着唱：手动点“切歌”也一样循环，
+            // 一直点下去永远有下一首，不会停在“已经是最后一首了”
+            currentIndex = 0
+            playCurrent()
             return
         }
         currentIndex = target

@@ -788,6 +788,11 @@ private struct QueueRow: View {
         .contentShape(Rectangle())
         .background(RoundedRectangle(cornerRadius: 8)
             .fill(isCurrent ? Color.white.opacity(0.09) : Color.white.opacity(0.04)))
+        // 双击这一行就直接切到这首开唱（用 simultaneousGesture，免得压住行尾的顶歌/删除按钮；
+        // 单击仍然不做任何事，长按还是弹操作菜单）
+        .simultaneousGesture(
+            TapGesture(count: 2).onEnded { store.play(song) }
+        )
         // 长按弹操作菜单（不用系统 contextMenu，免得整行被放大留残影）
         .onLongPressGesture(minimumDuration: 0.45) { onLongPress(song) }
     }
