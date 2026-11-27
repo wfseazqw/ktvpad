@@ -48,7 +48,7 @@ struct ListenRootView: View {
     @State private var showNowPlaying = false
     @State private var showSettings = false
     @State private var showQueue = false
-    @State private var insets = EdgeInsets(top: 20, leading: 0, bottom: 20, trailing: 0)
+    @State private var insets = EdgeInsets()
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -57,8 +57,6 @@ struct ListenRootView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            KTV.bg.ignoresSafeArea()
-
             VStack(spacing: 8) {
                 tabContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -75,6 +73,8 @@ struct ListenRootView: View {
                 ListenQueuePanel(insets: insets, onClose: { showQueue = false })
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(KTV.bg.ignoresSafeArea())
         .onAppear { refreshInsets() }
         .onChange(of: showSettings) { open in
             if !open { refreshInsets() }
@@ -128,7 +128,7 @@ struct ListenRootView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, insets.top + 8)
+            .padding(.top, listenTopPad(insets) + 8)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -154,7 +154,7 @@ struct ListenRootView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.bottom, max(insets.bottom, 6))
+        .padding(.bottom, max(listenBottomPad(insets), 6))
         .background(KTV.panel.ignoresSafeArea(edges: .bottom))
         .overlay(
             Rectangle().fill(Color.white.opacity(0.06))
@@ -468,7 +468,7 @@ struct ListenLibraryTab: View {
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
-            .padding(.top, insets.top + 10)
+            .padding(.top, listenTopPad(insets) + 10)
             .padding(.bottom, 10)
 
             listArea
@@ -575,7 +575,7 @@ struct ListenMineTab: View {
                     .padding(.top, 10)
             }
             .padding(.horizontal, 16)
-            .padding(.top, insets.top + 10)
+            .padding(.top, listenTopPad(insets) + 10)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -737,14 +737,13 @@ struct ListenNowPlaying: View {
 
     @State private var spin = false
     @State private var dragRatio: Double?
-    @State private var insets = EdgeInsets(top: 20, leading: 0, bottom: 20, trailing: 0)
+    @State private var insets = EdgeInsets()
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
 
     var body: some View {
         ZStack(alignment: .top) {
-            backdrop
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 if let song = listen.current {
@@ -756,7 +755,11 @@ struct ListenNowPlaying: View {
                     Text("纯音频播放 · 不拉视频流")
                         .font(.system(size: 10))
                         .foregroundColor(.white.opacity(0.35))
-                        .padding(.bottom, max(insets.bottom, 14))
+                    Text("界面 top \(Int(insets.top)) 底 \(Int(insets.bottom)) 屏 \(Int(UIScreen.main.bounds.width))×\(Int(UIScreen.main.bounds.height))")
+                        .font(.system(size: 9))
+                        .foregroundColor(.white.opacity(0.22))
+                        .padding(.top, 3)
+                        .padding(.bottom, max(listenBottomPad(insets), 14))
                 } else {
                     VStack(spacing: 10) {
                         Image(systemName: "music.note")
@@ -770,16 +773,40 @@ struct ListenNowPlaying: View {
                 }
             }
             .padding(.horizontal, 22)
-            .padding(.top, insets.top + 52)
+            .padding(.top, listenTopPad(insets) + 52)
             topBar
+            edgeBackStrip
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(backdrop)
         .onAppear {
             refreshInsets()
             spin = listen.isPlaying && listen.current != nil
+            KTVLog.add("listen: 播放页 top=\(insets.top) bottom=\(insets.bottom) 屏 \(UIScreen.main.bounds.width)x\(UIScreen.main.bounds.height)")
         }
         .onChange(of: listen.isPlaying) { playing in
             spin = playing && listen.current != nil
         }
+    }
+
+    /// 屏幕左边缘往右滑也能返回（跟返回键是两条路，随便哪条都行）
+    private var edgeBackStrip: some View {
+        HStack(spacing: 0) {
+            Rectangle()
+                .fill(Color.white.opacity(0.001))
+                .frame(width: 20)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 20)
+                        .onEnded { v in
+                            if v.translation.width > 70 && abs(v.translation.height) < 110 {
+                                onClose()
+                            }
+                        }
+                )
+            Spacer(minLength: 0)
+        }
+        .frame(maxHeight: .infinity)
     }
 
     private var backdrop: some View {
@@ -826,7 +853,7 @@ struct ListenNowPlaying: View {
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 22)
-        .padding(.top, insets.top + 8)
+        .padding(.top, listenTopPad(insets) + 8)
     }
 
     private func disc(_ song: Song) -> some View {
@@ -961,10 +988,6 @@ struct ListenQueuePanel: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Color.black.opacity(0.45)
-                .ignoresSafeArea()
-                .onTapGesture { onClose() }
-
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     Text("播放列表")
@@ -1008,8 +1031,14 @@ struct ListenQueuePanel: View {
             }
             .background(RoundedRectangle(cornerRadius: 18).fill(KTV.panel))
             .padding(.horizontal, 10)
-            .padding(.bottom, max(insets.bottom, 10))
+            .padding(.bottom, max(listenBottomPad(insets), 10))
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { onClose() }
+        )
     }
 }
 
@@ -1048,13 +1077,29 @@ struct ListenCardData: Identifiable {
     ]
 }
 
+// MARK: - 安全区兜底（量不到就按机型给保底，顶部控件不允许贴着状态栏）
+
+func listenTopPad(_ insets: EdgeInsets) -> CGFloat {
+    if insets.top > 1 { return insets.top }
+    return UIDevice.current.userInterfaceIdiom == .pad ? 24 : 47
+}
+
+func listenBottomPad(_ insets: EdgeInsets) -> CGFloat {
+    if insets.bottom > 1 { return insets.bottom }
+    return UIDevice.current.userInterfaceIdiom == .pad ? 12 : 34
+}
+
 // MARK: - 安全区（窗口的 safeAreaInsets 有几次会先返回 0，量到 0 就隔一会儿再量）
 
 func listenWindowInsets() -> EdgeInsets? {
     let scene = UIApplication.shared.connectedScenes
         .compactMap { $0 as? UIWindowScene }
         .first
-    let win = scene?.windows.first(where: { $0.isKeyWindow }) ?? scene?.windows.first
+    let wins = scene?.windows ?? []
+    // 诊断浮窗的层级比主窗口高，从它那儿量安全区会量出 0，所以先找普通层级的那一个
+    let win = wins.first(where: { $0.windowLevel == .normal && !$0.isHidden })
+        ?? wins.first(where: { $0.isKeyWindow })
+        ?? wins.first
     guard let s = win?.safeAreaInsets else { return nil }
     if s.top <= 1 && s.bottom <= 1 && s.left <= 1 && s.right <= 1 { return nil }
     return EdgeInsets(top: s.top, leading: s.left, bottom: s.bottom, trailing: s.right)
