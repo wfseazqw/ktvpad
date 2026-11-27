@@ -233,9 +233,17 @@ struct SettingsView: View {
 
     // MARK: - 关于
 
+    /// 版本号直接读包里的 Info.plist，不写死：以后每次改版本号这里自动跟着变
+    private var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let ver = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(ver)（build \(build)）"
+    }
+
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            infoLine("版本", "1.9（build 11）")
+            infoLine("版本", versionText)
             infoLine("歌源", "B 站公开搜索结果，不登录、不下载")
             infoLine("音源", "360P 视频，边下边播")
             infoLine("升降调", "±6 个半音；第一次变调会先下一条几兆的音轨，之后在同一首里来回调是秒切")
