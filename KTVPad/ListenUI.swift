@@ -1124,7 +1124,8 @@ struct ListenNowPlaying: View {
                 Spacer(minLength: 0)
                 if let song = listen.current {
                     // 唱片区：右滑是唱片、左滑是歌词，两块共用同一块地方
-                    ZStack {
+                    // 唱片区高度两头都一样，唱片贴底放、歌词铺满：切换时下面的歌名和按键不会跳
+                    ZStack(alignment: .bottom) {
                         if showLyrics {
                             ListenLyricPanel(song: song,
                                              progress: listen.progress,
@@ -1138,8 +1139,7 @@ struct ListenNowPlaying: View {
                             disc(song)
                         }
                     }
-                    // 歌词这一面再往下多吃一截，唱片那一面还是原来的高度
-                    .frame(height: showLyrics ? (compact ? 406 : 550) : (compact ? 230 : 310))
+                    .frame(height: compact ? 406 : 550)
                     .contentShape(Rectangle())
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 20)
@@ -1279,19 +1279,21 @@ struct ListenNowPlaying: View {
     }
 
     private func info(_ song: Song) -> some View {
-        VStack(spacing: 5) {
+        // 歌名和歌手并成一行，别占两行的高度
+        HStack(spacing: 8) {
             Text(song.title)
                 .font(.system(size: compact ? 18 : 22, weight: .bold))
                 .foregroundColor(.white)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                // 不管歌名是一行还是两行，这里都占满两行的位置：下面进度条和按键就钉住不动了
-                .frame(height: compact ? 46 : 56)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
             Text(song.author)
                 .font(.system(size: 12))
                 .foregroundColor(KTV.dim)
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
+        .frame(maxWidth: .infinity)
         .padding(.top, 12)
         .padding(.horizontal, 8)
     }
