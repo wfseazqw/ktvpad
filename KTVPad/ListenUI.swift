@@ -3,9 +3,9 @@ import UIKit
 
 // MARK: - 根视图分流
 
-/// 打开 App 先选进哪栋楼：1 号楼 K 歌、2 号楼 听歌。
-/// 选定之后才进对应的视图树；进去以后在板块顶部也能换到另一栋。
-/// 两栋各有各的播放器，切过去时另一栋的声音由 QueueStore.listenMode 负责停掉。
+/// 打开 App 先选进哪个模式：K 歌 / 听歌。
+/// 选定之后才进对应的视图树；进去以后在板块顶部也能切到另一个模式。
+/// 两个模式各有各的播放器，切过去时另一边的声音由 QueueStore.listenMode 负责停掉。
 struct AppRootView: View {
     @EnvironmentObject var store: QueueStore
 
@@ -52,26 +52,24 @@ struct ModeGateView: View {
                     Text("随心K")
                         .font(.system(size: 30, weight: .heavy))
                         .foregroundColor(.white)
-                    Text("先选一栋楼")
+                    Text("先选一个模式")
                         .font(.system(size: 12))
                         .foregroundColor(KTV.dim)
                 }
 
                 HStack(spacing: 14) {
                     card(title: "K歌",
-                         floor: "1 号楼",
                          note: "伴奏 · 点歌 · 话筒",
                          icon: "music.mic",
                          accent: true) { onPick(false) }
                     card(title: "听歌",
-                         floor: "2 号楼",
                          note: "原唱 · 纯音频 · 单曲 15 分钟内",
                          icon: "headphones",
                          accent: false) { onPick(true) }
                 }
                 .frame(maxWidth: compact ? .infinity : 620)
 
-                Text("进去之后，板块顶部的按钮随时能换另一栋")
+                Text("进去之后，顶部按钮随时能切到另一个模式")
                     .font(.system(size: 10))
                     .foregroundColor(.white.opacity(0.35))
                     .multilineTextAlignment(.center)
@@ -80,7 +78,7 @@ struct ModeGateView: View {
         }
     }
 
-    private func card(title: String, floor: String, note: String, icon: String,
+    private func card(title: String, note: String, icon: String,
                       accent: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: compact ? 10 : 14) {
@@ -88,10 +86,7 @@ struct ModeGateView: View {
                     .font(.system(size: compact ? 30 : 34, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(height: compact ? 34 : 40)
-                VStack(spacing: 4) {
-                    Text(floor)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.45))
+                VStack(spacing: 5) {
                     Text(title)
                         .font(.system(size: compact ? 26 : 30, weight: .heavy))
                         .foregroundColor(.white)
