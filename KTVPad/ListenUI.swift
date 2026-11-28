@@ -383,47 +383,52 @@ struct ListenRootView: View {
     // MARK: 推荐歌单
 
     private var recommendRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        // 两行三列：6 张卡铺满屏宽，不再横滑
+        let gap: CGFloat = 10
+        let cardW = max(86, (UIScreen.main.bounds.width - 32 - gap * 2) / 3)
+        let imgH: CGFloat = compact ? 86 : 116
+        return VStack(alignment: .leading, spacing: 10) {
             sectionTitle("推荐歌单")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(ListenCardData.all) { card in
-                        Button { openList(card.keyword) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ZStack(alignment: .bottomLeading) {
-                                    Image(card.image)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .frame(width: compact ? 132 : 168, height: compact ? 92 : 116)
-                                        .clipped()
-                                    // 左下角压深一点，字才看得清
-                                    LinearGradient(colors: [Color.black.opacity(0.6),
-                                                            Color.black.opacity(0.06)],
-                                                   startPoint: .bottomLeading,
-                                                   endPoint: .topTrailing)
-                                    Text(card.mark)
-                                        .font(.system(size: 26, weight: .heavy))
-                                        .foregroundColor(.white)
-                                        .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
-                                        .padding(12)
-                                }
-                                .frame(width: compact ? 132 : 168, height: compact ? 92 : 116)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                                .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 3)
-
-                                Text(card.title)
-                                    .font(.system(size: 12, weight: .medium))
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(cardW), spacing: gap, alignment: .leading),
+                                     count: 3),
+                      alignment: .leading,
+                      spacing: 14) {
+                ForEach(ListenCardData.all) { card in
+                    Button { openList(card.keyword) } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ZStack(alignment: .bottomLeading) {
+                                Image(card.image)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: cardW, height: imgH)
+                                    .clipped()
+                                // 左下角压深一点，字才看得清
+                                LinearGradient(colors: [Color.black.opacity(0.6),
+                                                        Color.black.opacity(0.06)],
+                                               startPoint: .bottomLeading,
+                                               endPoint: .topTrailing)
+                                Text(card.mark)
+                                    .font(.system(size: compact ? 19 : 24, weight: .heavy))
                                     .foregroundColor(.white)
-                                    .lineLimit(1)
-                                Text(card.sub)
-                                    .font(.system(size: 10))
-                                    .foregroundColor(KTV.dim)
-                                    .lineLimit(1)
+                                    .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
+                                    .padding(9)
                             }
-                            .frame(width: compact ? 132 : 168, alignment: .leading)
+                            .frame(width: cardW, height: imgH)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 3)
+
+                            Text(card.title)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                            Text(card.sub)
+                                .font(.system(size: 9))
+                                .foregroundColor(KTV.dim)
+                                .lineLimit(1)
                         }
-                        .buttonStyle(.plain)
+                        .frame(width: cardW, alignment: .leading)
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -1126,7 +1131,8 @@ struct ListenNowPlaying: View {
                     info(song)
                     progressBar
                     controls
-                        .padding(.bottom, max(listenBottomPad(insets), 14))
+                        // 上面那两行字删了，这一排整体往下挪一点，靠近底部
+                        .padding(.bottom, max(listenBottomPad(insets) - 24, 8))
                 } else {
                     VStack(spacing: 10) {
                         Image(systemName: "music.note")
