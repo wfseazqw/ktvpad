@@ -8,7 +8,8 @@ struct PullRefreshOffsetKey: PreferenceKey {
     }
 }
 
-/// 放在 ScrollView 内容最上面，只用来读“被拉了多远”，不占高度
+/// 放在 ScrollView 内容最上面，只用来读“被拉了多远”，不占高度。
+/// 顺手把底层的 UIScrollView 设成“始终可回弹”：内容不满一屏时本来拉不动，下拉刷新就按不出来。
 struct PullRefreshAnchor: View {
     let space: String
 
@@ -19,6 +20,39 @@ struct PullRefreshAnchor: View {
                             value: g.frame(in: .named(space)).minY)
         }
         .frame(height: 0)
+        .background(ScrollBounceEnabler())
+    }
+}
+
+/// 找到自己所在的 UIScrollView，打开 alwaysBounceVertical。
+/// 视图层级是 SwiftUI 生成的，可能还没挂好，所以隔一小会儿再试两次。
+private struct ScrollBounceEnabler: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        v.isUserInteractionEnabled = false
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        enable(from: uiView, attempt: 0)
+    }
+
+    private func enable(from view: UIView, attempt: Int) {
+        DispatchQueue.main.async {
+            var p: UIView? = view.superview
+            while let cur = p {
+                if let sv = cur as? UIScrollView {
+                    if !sv.alwaysBounceVertical { sv.alwaysBounceVertical = true }
+                    return
+                }
+                p = cur.superview
+            }
+            guard attempt < 3 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                enable(from: view, attempt: attempt + 1)
+            }
+        }
     }
 }
 
