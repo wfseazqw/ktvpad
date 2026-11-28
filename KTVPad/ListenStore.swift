@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import Combine
 
 /// 播放方式：跟酷狗一样一组图标轮着换
 enum ListenPlayMode: Int, CaseIterable {
@@ -53,6 +54,11 @@ final class ListenStore: ObservableObject {
     private let recentKey = "ktv.listen.recent"
     private let favKey = "ktv.listen.favorites"
     private let modeKey = "ktv.listen.playMode"
+    /// 播放列表和当前第几首：退出 App 再进来要能接着用，不能一退就清空
+    private let queueKey = "ktv.listen.queue"
+    private let idxKey = "ktv.listen.index"
+    /// 队列一有变化就存一次
+    private var queueSaver: AnyCancellable?
     private var playToken = UUID()
     /// 这一首已经试过“回落本地音轨”了没有，避免来回重试
     private var fallbackTried = false
@@ -81,10 +87,25 @@ final class ListenStore: ObservableObject {
         // 免得从“最近播放”“我的收藏”又混回 1 号楼的歌源
         recent = ListenStore.loadRecent().filter { ListenSource.shared.isMine($0.bvid) }
         favorites = ListenStore.loadFavorites().filter { ListenSource.shared.isMine($0.bvid) }
+        // 上次退出的播放列表接着用；只恢复列表和“停在哪一首”，不自动出声
+        if let data = UserDefaults.standard.data(forKey: queueKey),
+           let songs = try? JSONDecoder().decode([Song].self, from: data) {
+            let kept = songs.filter { ListenSource.shared.isMine($0.bvid) }
+            if !kept.isEmpty {
+                queue = kept
+                let saved = UserDefaults.standard.integer(forKey: idxKey)
+                index = (saved >= 0 && saved < kept.count) ? saved : (kept.isEmpty ? -1 : 0)
+            }
+        }
         if let v = UserDefaults.standard.object(forKey: modeKey) as? Int,
            let m = ListenPlayMode(rawValue: v) {
             playMode = m
         }
+        // 之后队列或“当前第几首”一变就写盘
+        queueSaver = Publishers.CombineLatest($queue, $index)
+            .sink { [weak self] songs, idx in
+                Task { @MainActor in self?.saveQueue(songs, idx) }
+            }
         player.onProgress = { [weak self] cur, dur in
             guard let self = self else { return }
             self.progress = cur
@@ -228,7 +249,12 @@ final class ListenStore: ObservableObject {
     }
 
     func toggle() {
-        guard player.hasItem else { return }
+        // 没有载入的音频（刚启动恢复列表 / 切走的路上被停过）：重新取流播这一首
+        if !player.hasItem {
+            guard current != nil else { return }
+            playCurrent()
+            return
+        }
         if player.isPlaying {
             player.pause()
             isPlaying = false
@@ -245,10 +271,20 @@ final class ListenStore: ObservableObject {
         progress = target
     }
 
-    /// 切回 K 歌模式时调：立刻停声、清掉当前 item
+    /// 切回 K 歌模式时调：立刻停声、清掉当前 item（清空列表 / 删歌时也用它）
     func stop() {
         playToken = UUID()
         player.stop()
+        isPlaying = false
+        loading = false
+    }
+
+    /// 切去 K 歌模式时调：只停声，不动已经载入的音频。
+    /// 切回来点播放就能从停下的地方接着放，不用重新取流。
+    func suspend() {
+        // 还在路上的取流请求作废，免得跑到另一栋楼里突然开声
+        playToken = UUID()
+        player.pause()
         isPlaying = false
         loading = false
     }
@@ -383,6 +419,14 @@ final class ListenStore: ObservableObject {
         if let data = try? JSONEncoder().encode(recent) {
             UserDefaults.standard.set(data, forKey: recentKey)
         }
+    }
+
+    /// 把播放列表和“当前第几首”写进本地，退出 App 再进来还在
+    private func saveQueue(_ songs: [Song], _ idx: Int) {
+        if let data = try? JSONEncoder().encode(songs) {
+            UserDefaults.standard.set(data, forKey: queueKey)
+        }
+        UserDefaults.standard.set(idx, forKey: idxKey)
     }
 
     // MARK: - 删除 / 清空 / 排序

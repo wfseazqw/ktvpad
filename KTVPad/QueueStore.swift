@@ -54,10 +54,12 @@ final class QueueStore: ObservableObject {
         didSet {
             UserDefaults.standard.set(listenMode, forKey: "ktv.listenMode")
             if listenMode {
-                player.stop()
+                // 只停声、不作废当前这条：切回来点播放能接着唱，不用重新取地址
+                playToken = UUID()   // 还在路上的取流请求作废，别跑到听歌那边开声
+                player.pause()
                 stopPrefetch()
             } else {
-                ListenStore.shared.stop()
+                ListenStore.shared.suspend()
             }
             // 听歌模式锁竖屏；正横着切过去的话顺手把界面转回竖屏
             KTVOrientation.portraitOnly = listenMode

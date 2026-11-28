@@ -206,7 +206,8 @@ struct ListenRootView: View {
             if !open { refreshInsets() }
         }
         .onChange(of: store.listenMode) { on in
-            if !on { listen.stop() }
+            // 只停声，留在队列里那首的音源：切回来点播放能接着放
+            if !on { listen.suspend() }
         }
         .fullScreenCover(isPresented: $showSettings) {
             SettingsView()
