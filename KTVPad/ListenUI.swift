@@ -1129,7 +1129,7 @@ struct ListenNowPlaying: View {
                             ListenLyricPanel(song: song,
                                              progress: listen.progress,
                                              duration: listen.duration,
-                                             height: compact ? 330 : 450,
+                                             height: compact ? 396 : 540,
                                              onSeek: { t in
                                                  guard listen.duration > 1 else { return }
                                                  listen.seek(ratio: min(max(t / listen.duration, 0), 1))
@@ -1138,8 +1138,8 @@ struct ListenNowPlaying: View {
                             disc(song)
                         }
                     }
-                    // 歌词这一面往上多占一半，唱片那一面还是原来的高度
-                    .frame(height: showLyrics ? (compact ? 340 : 460) : (compact ? 230 : 310))
+                    // 歌词这一面再往下多吃一截，唱片那一面还是原来的高度
+                    .frame(height: showLyrics ? (compact ? 406 : 550) : (compact ? 230 : 310))
                     .contentShape(Rectangle())
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 20)
@@ -1155,8 +1155,8 @@ struct ListenNowPlaying: View {
                     info(song)
                     progressBar
                     controls
-                        // 上面那两行字删了，这一排整体往下挪一点，靠近底部
-                        .padding(.bottom, max(listenBottomPad(insets) - 24, 8))
+                        // 歌名、进度条、按键这一组再往下贴近底部一点
+                        .padding(.bottom, max(listenBottomPad(insets) - 34, 2))
                 } else {
                     VStack(spacing: 10) {
                         Image(systemName: "music.note")
@@ -1292,7 +1292,7 @@ struct ListenNowPlaying: View {
                 .foregroundColor(KTV.dim)
                 .lineLimit(1)
         }
-        .padding(.top, 22)
+        .padding(.top, 12)
         .padding(.horizontal, 8)
     }
 
@@ -1346,7 +1346,7 @@ struct ListenNowPlaying: View {
             .font(.system(size: 10))
             .foregroundColor(KTV.dim)
         }
-        .padding(.top, 20)
+        .padding(.top, 10)
     }
 
     /// 拖动时显示手指位置对应的时间，松手后回到真实进度
@@ -1394,7 +1394,7 @@ struct ListenNowPlaying: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.top, 26)
+        .padding(.top, 16)
         // 底部留一截空，让进度条和这排按键整体往下坐
         .padding(.bottom, compact ? 28 : 56)
     }
@@ -1504,13 +1504,13 @@ struct ListenLyricPanel: View {
         } label: {
             VStack(spacing: 4) {
                 Text(line.text)
-                    .font(.system(size: cur ? 18 : 14, weight: cur ? .semibold : .regular))
+                    .font(.system(size: cur ? 19 : 15, weight: cur ? .semibold : .regular))
                     .foregroundColor(cur ? .white : Color.white.opacity(0.48))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if !line.trans.isEmpty {
                     Text(line.trans)
-                        .font(.system(size: cur ? 13.5 : 11.5))
+                        .font(.system(size: cur ? 14.5 : 12.5))
                         .foregroundColor(cur ? KTV.accentFlat.opacity(0.95) : Color.white.opacity(0.32))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
