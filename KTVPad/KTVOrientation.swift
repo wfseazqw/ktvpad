@@ -24,7 +24,9 @@ enum KTVOrientation {
         else { return }
 
         let root = scene.keyWindow?.rootViewController ?? scene.windows.first?.rootViewController
-        root?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        if #available(iOS 16.0, *) {
+            root?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
 
         guard forcePortrait else { return }
         if #available(iOS 16.0, *) {
