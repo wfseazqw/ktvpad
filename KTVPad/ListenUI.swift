@@ -988,36 +988,47 @@ struct ListenSongRow: View {
 
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: 10) {
-                CoverImage(urlString: song.cover)
-                    .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(song.title)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.white)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Text(song.author)
-                        .font(.system(size: 10))
-                        .foregroundColor(KTV.dim)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 6)
-                Text(song.duration)
-                    .font(.system(size: 10))
-                    .foregroundColor(KTV.dim)
-                Image(systemName: isCurrent ? "waveform" : "play.fill")
-                    .font(.system(size: 11))
-                    .foregroundColor(isCurrent ? KTV.accentFlat : Color.white.opacity(0.35))
-                    .frame(width: 16)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 10)
-                .fill(isCurrent ? Color.white.opacity(0.10) : KTV.card.opacity(0.55)))
+            ListenSongRowBody(song: song, isCurrent: isCurrent)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// 歌曲行长得什么样（纯显示，不带点击）。
+/// 左滑删除那一行要用它 + 自己管的点击，免得「滑动松手」被当成点了一下。
+struct ListenSongRowBody: View {
+    let song: Song
+    var isCurrent: Bool = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            CoverImage(urlString: song.cover)
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(song.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(song.author)
+                    .font(.system(size: 10))
+                    .foregroundColor(KTV.dim)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Text(song.duration)
+                .font(.system(size: 10))
+                .foregroundColor(KTV.dim)
+            Image(systemName: isCurrent ? "waveform" : "play.fill")
+                .font(.system(size: 11))
+                .foregroundColor(isCurrent ? KTV.accentFlat : Color.white.opacity(0.35))
+                .frame(width: 16)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 10)
+            .fill(isCurrent ? Color.white.opacity(0.10) : KTV.card.opacity(0.55)))
     }
 }
 
@@ -1364,13 +1375,17 @@ struct ListenNowPlaying: View {
 
 struct SwipeDeleteRow<Content: View>: View {
     private let onDelete: () -> Void
+    private let onTap: () -> Void
     private let content: Content
 
     @State private var dx: CGFloat = 0
     @State private var dragBase: CGFloat?
 
-    init(onDelete: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+    init(onDelete: @escaping () -> Void,
+         onTap: @escaping () -> Void,
+         @ViewBuilder content: () -> Content) {
         self.onDelete = onDelete
+        self.onTap = onTap
         self.content = content()
     }
 
@@ -1379,21 +1394,32 @@ struct SwipeDeleteRow<Content: View>: View {
             if dx < -6 {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    Text("删除")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.trailing, 18)
+                    Button(action: {
+                        withAnimation(.easeOut(duration: 0.16)) { dx = 0 }
+                        onDelete()
+                    }) {
+                        Text("删除")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 18)
+                            .frame(maxHeight: .infinity)
+                    }
+                    .buttonStyle(.plain)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.82, green: 0.18, blue: 0.22)))
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    withAnimation(.easeOut(duration: 0.16)) { dx = 0 }
-                    onDelete()
-                }
             }
             content
                 .offset(x: dx)
+                .contentShape(Rectangle())
+                // 点击自己认：滑开过的那一行，点一下只是收回去，不播
+                .onTapGesture {
+                    if dx < -1 {
+                        withAnimation(.easeOut(duration: 0.16)) { dx = 0 }
+                    } else {
+                        onTap()
+                    }
+                }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 16)
                         .onChanged { v in
@@ -1673,8 +1699,8 @@ struct ListenTracksPanel: View {
                 ListenSongRow(song: song, isCurrent: isCurrent, onTap: tap)
             }
         } else {
-            SwipeDeleteRow(onDelete: { delete(song) }) {
-                ListenSongRow(song: song, isCurrent: isCurrent, onTap: tap)
+            SwipeDeleteRow(onDelete: { delete(song) }, onTap: tap) {
+                ListenSongRowBody(song: song, isCurrent: isCurrent)
             }
         }
     }
@@ -1685,7 +1711,8 @@ struct ListenTracksPanel: View {
         if selecting {
             toggle(song)
         } else {
-            listen.play(song, in: allSongs)
+            // 点单首：只把这一首放进队列，不把整份列表一起带进来
+            listen.playAppended(song)
             onClose()
             onPlayed()
         }
