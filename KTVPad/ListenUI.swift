@@ -568,6 +568,7 @@ struct ListenLibraryTab: View {
     @State private var songs: [Song] = []
     @State private var loading = false
     @State private var errorText = ""
+    @State private var pending: Song?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -643,6 +644,16 @@ struct ListenLibraryTab: View {
                 Spacer(minLength: 0)
             }
         }
+        .overlay {
+            if let s = pending {
+                ListenSongActions(song: s,
+                                  onPlayNext: { listen.insertAfterCurrent(s); pending = nil },
+                                  onPlay: { pending = nil; onPlayOne(s) },
+                                  onAddToList: { listen.appendToQueue(s); pending = nil },
+                                  onFavorite: { listen.toggleFavorite(s); pending = nil },
+                                  onClose: { pending = nil })
+            }
+        }
     }
 
     private var subTitle: String {
@@ -687,7 +698,7 @@ struct ListenLibraryTab: View {
                     VStack(spacing: 6) {
                         ForEach(songs) { song in
                             ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
-                                onPlayOne(song)
+                                pending = song
                             }
                         }
                     }
@@ -761,6 +772,8 @@ struct ListenMineTab: View {
 
     /// 最近播放的排序方式：0 最近听的、1 按歌名、2 按歌手
     @State private var recentSort = 0
+    /// 点了哪一首，等用户选下一步
+    @State private var pending: Song?
 
     var body: some View {
         ScrollView {
@@ -780,6 +793,16 @@ struct ListenMineTab: View {
             .padding(.top, listenTopPad(insets) + 10)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .overlay {
+            if let s = pending {
+                ListenSongActions(song: s,
+                                  onPlayNext: { listen.insertAfterCurrent(s); pending = nil },
+                                  onPlay: { pending = nil; onPlayOne(s) },
+                                  onAddToList: { listen.appendToQueue(s); pending = nil },
+                                  onFavorite: { listen.toggleFavorite(s); pending = nil },
+                                  onClose: { pending = nil })
+            }
         }
     }
 
@@ -890,7 +913,7 @@ struct ListenMineTab: View {
                 VStack(spacing: 6) {
                     ForEach(listen.favorites) { song in
                         ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
-                            onPlayOne(song)
+                            pending = song
                         }
                     }
                 }
@@ -964,7 +987,7 @@ struct ListenMineTab: View {
                 VStack(spacing: 6) {
                     ForEach(sortedRecent) { song in
                         ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
-                            onPlayOne(song)
+                            pending = song
                         }
                     }
                 }
@@ -1371,6 +1394,81 @@ struct ListenNowPlaying: View {
     }
 }
 
+// MARK: - 点歌后的下一步选择
+
+/// 列表里点一首歌：先不直接开播，把下一步的选择摆出来
+struct ListenSongActions: View {
+    let song: Song
+    var onPlayNext: () -> Void
+    var onPlay: () -> Void
+    var onAddToList: () -> Void
+    var onFavorite: () -> Void
+    var onClose: () -> Void
+
+    @ObservedObject private var listen = ListenStore.shared
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.42)
+                .ignoresSafeArea()
+                .onTapGesture { onClose() }
+
+            VStack(spacing: 14) {
+                VStack(spacing: 3) {
+                    Text(song.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Text(song.author)
+                        .font(.system(size: 11))
+                        .foregroundColor(KTV.dim)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 8) {
+                    action("播放下一首", "text.insert", onPlayNext)
+                    action("播放", "play.fill", onPlay)
+                    action("加入列表", "text.badge.plus", onAddToList)
+                    action(listen.isFavorite(song) ? "取消收藏" : "收藏",
+                           listen.isFavorite(song) ? "heart.fill" : "heart",
+                           onFavorite)
+                }
+
+                Button(action: onClose) {
+                    Text("取消")
+                        .font(.system(size: 12))
+                        .foregroundColor(.white.opacity(0.6))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.06)))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 16).fill(KTV.panel))
+            .padding(.horizontal, 14)
+            .padding(.bottom, 18)
+        }
+    }
+
+    private func action(_ title: String, _ icon: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 15))
+                    .foregroundColor(KTV.accentFlat)
+                Text(title)
+                    .font(.system(size: 11))
+                    .foregroundColor(.white)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - 行左滑露出删除
 
 struct SwipeDeleteRow<Content: View>: View {
@@ -1392,21 +1490,19 @@ struct SwipeDeleteRow<Content: View>: View {
     var body: some View {
         ZStack(alignment: .trailing) {
             if dx < -6 {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    Button(action: {
-                        withAnimation(.easeOut(duration: 0.16)) { dx = 0 }
-                        onDelete()
-                    }) {
-                        Text("删除")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 18)
-                            .frame(maxHeight: .infinity)
-                    }
-                    .buttonStyle(.plain)
+                Button(action: {
+                    withAnimation(.easeOut(duration: 0.16)) { dx = 0 }
+                    onDelete()
+                }) {
+                    Text("删除")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 80)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .trailing)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.82, green: 0.18, blue: 0.22)))
             }
             content
@@ -1477,6 +1573,8 @@ struct ListenTracksPanel: View {
     @State private var sortMode = 0
     @State private var selecting = false
     @State private var selected = Set<String>()
+    /// 点了哪一首，等用户选下一步（播放列表面板不用这个）
+    @State private var pending: Song?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -1495,6 +1593,21 @@ struct ListenTracksPanel: View {
                 .ignoresSafeArea()
                 .onTapGesture { onClose() }
         )
+        .overlay {
+            if let s = pending {
+                ListenSongActions(song: s,
+                                  onPlayNext: { listen.insertAfterCurrent(s); pending = nil },
+                                  onPlay: {
+                                      pending = nil
+                                      listen.playAppended(s)
+                                      onClose()
+                                      onPlayed()
+                                  },
+                                  onAddToList: { listen.appendToQueue(s); pending = nil },
+                                  onFavorite: { listen.toggleFavorite(s); pending = nil },
+                                  onClose: { pending = nil })
+            }
+        }
     }
 
     // MARK: 数据
@@ -1711,10 +1824,8 @@ struct ListenTracksPanel: View {
         if selecting {
             toggle(song)
         } else {
-            // 点单首：只把这一首放进队列，不把整份列表一起带进来
-            listen.playAppended(song)
-            onClose()
-            onPlayed()
+            // 先弹下一步的选择，不直接开播
+            pending = song
         }
     }
 

@@ -124,6 +124,31 @@ final class ListenStore: ObservableObject {
         playCurrent()
     }
 
+    /// 只加进队列末尾，不当场放
+    func appendToQueue(_ song: Song) {
+        guard !queue.contains(where: { $0.id == song.id }) else { return }
+        queue.append(song)
+    }
+
+    /// 插到当前这首后面（下一首就是它），不当场放
+    func insertAfterCurrent(_ song: Song) {
+        guard !queue.contains(where: { $0.id == song.id }) || queue.firstIndex(where: { $0.id == song.id }) != index else {
+            return
+        }
+        guard index >= 0 else {
+            queue.append(song)
+            return
+        }
+        var q = queue
+        if let i = q.firstIndex(where: { $0.id == song.id }) {
+            q.remove(at: i)
+            if i < index { index -= 1 }
+        }
+        let at = min(index + 1, q.count)
+        q.insert(song, at: at)
+        queue = q
+    }
+
     func playIndex(_ i: Int) {
         guard i >= 0, i < queue.count else { return }
         skipGuard = 0
