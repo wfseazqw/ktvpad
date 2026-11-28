@@ -54,7 +54,9 @@ struct SongTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             ZStack(alignment: .bottomTrailing) {
+                // 宽度必须按列宽来：只给高度的话，封面会按图片自己的比例撑宽，比列还宽就被居中溢出，右边压住左边
                 CoverImage(urlString: song.cover)
+                    .frame(maxWidth: .infinity)
                     .frame(height: 104)
                     .clipped()
                     .cornerRadius(9)
@@ -313,17 +315,20 @@ struct FeedResultView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.white)
                     .lineLimit(1)
+                    .layoutPriority(1)
 
                 Text("\(feed.songs.count) 首")
                     .font(.system(size: 11))
                     .foregroundColor(KTV.dim)
+                    .fixedSize()
 
-                Spacer()
+                Spacer(minLength: 6)
 
                 if !feed.songs.isEmpty {
                     PlayAllButton(count: feed.songs.count, compact: compact) {
                         store.playAll(feed.songs)
                     }
+                    .fixedSize()
                 }
 
                 HStack(spacing: 10) {
@@ -344,6 +349,7 @@ struct FeedResultView: View {
                 .padding(.vertical, 7)
                 .background(KTV.card)
                 .cornerRadius(8)
+                .fixedSize()
             }
             .padding(.horizontal, compact ? 12 : 20)
             .padding(.vertical, compact ? 9 : 12)
@@ -620,8 +626,20 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard isUserInteractionEnabled, !isHidden, alpha > 0.01, window != nil else { return false }
-        return convert(bounds, to: nil).contains(touch.location(in: nil))
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01, let win = window else { return false }
+        let p = touch.location(in: nil)
+        // 先按窗口矩形判断“有没有落在横幅这一块”
+        guard convert(bounds, to: nil).contains(p) else { return false }
+        // 关键：矩形只是坐标，不代表这块屏幕现在归横幅管。
+        // 横幅所在的页签被切走、或结果页盖在上面时，这块屏幕已经属于别的页面了，
+        // 但窗口级手势原来只看矩形，于是别的页面在这块区域里点任何东西
+        // （我的页的收藏/最近唱过、歌单广场的卡片……）都会顺带触发横幅的点击，
+        // 把“团建/情歌”写回搜索框并弹出结果页。
+        // 所以这里再问一次窗口：这一点上真正接到触摸的是不是我自己。
+        if let hit = win.hitTest(p, with: nil) {
+            return hit === self || hit.isDescendant(of: self)
+        }
+        return true
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer,

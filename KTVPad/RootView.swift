@@ -82,7 +82,10 @@ struct RootView: View {
                         compact: compact,
                         onSettings: { showSettings = true },
                         onClearQueue: { store.clearPending() }) { newTab in
+                    // 换页签就退场：结果页关掉、搜索框清空，别把上一页的关键词带过去
                     showingResults = false
+                    resultKeyword = ""
+                    searchText = ""
                     showQueue = false
                     barPanel = .none
                     tab = newTab
@@ -283,17 +286,21 @@ struct RootView: View {
                 if visitedTabs.contains(t) {
                     page(t)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .opacity(t == tab && !showingResults ? 1 : 0)
-                        .allowsHitTesting(t == tab && !showingResults)
-                        .zIndex(t == tab && !showingResults ? 1 : 0)
+                        // 当前页签永远露着；结果页叠在它上面。这样任何状态下都不会出现“整屏空白”或
+                        // “结果页盖着别的页签不走”的情况
+                        .opacity(t == tab ? 1 : 0)
+                        .allowsHitTesting(t == tab)
+                        .zIndex(t == tab ? 1 : 0)
                 }
             }
 
             if showingResults, !resultKeyword.isEmpty {
                 // 结果页数据按关键词常驻：当天再点同一个歌单/歌手/搜索词，直接用上次那份，不再发请求
+                // .id(关键词)：换一份内容就换一个视图实例，绝不会拿上一份的旧数据继续显示
                 FeedResultView(feed: FeedRegistry.shared.model("search:" + resultKeyword),
                                onBack: { showingResults = false },
                                onPick: pick)
+                    .id(resultKeyword)
                     .environmentObject(store)
                     .zIndex(2)
             }
