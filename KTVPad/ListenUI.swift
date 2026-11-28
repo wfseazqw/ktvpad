@@ -567,7 +567,7 @@ struct ListenLibraryTab: View {
                     .padding(.vertical, 10)
                 }
             }
-            .pullToRefresh(space: "listenList") { load(keyword, force: true) }
+            .pullToRefresh(space: "listenList", isBusy: { loading }) { load(keyword, force: true) }
         }
     }
 

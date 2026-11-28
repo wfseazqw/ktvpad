@@ -378,7 +378,7 @@ struct FeedResultView: View {
                 }
                 }
             }
-            .pullToRefresh(space: "feedList") { feed.refresh() }
+            .pullToRefresh(space: "feedList", isBusy: { feed.isLoading }) { feed.refresh() }
             .padding(.bottom, 12)
         }
         .background(KTV.bg)
@@ -444,11 +444,15 @@ struct RecommendView: View {
                 .padding(.vertical, 16)
             }
         }
-        .pullToRefresh(space: "recommendPage") {
-            FeedRegistry.shared.refreshAll(ranks.map { "rank:" + $0.keyword })
+        .pullToRefresh(space: "recommendPage",
+                       isBusy: { FeedRegistry.shared.anyLoading(rankKeys) }) {
+            FeedRegistry.shared.refreshAll(rankKeys)
         }
         .background(KTV.bg)
     }
+
+    /// 6 个榜单在 FeedRegistry 里的键，刷新和“是不是还在刷”都用同一份
+    private var rankKeys: [String] { ranks.map { "rank:" + $0.keyword } }
 
     private var cardHeight: CGFloat { compact ? 158 : 260 }
 
@@ -1328,7 +1332,7 @@ private struct CategoryListPane: View {
                     }
                 }
             }
-            .pullToRefresh(space: "catList") { feed.refresh() }
+            .pullToRefresh(space: "catList", isBusy: { feed.isLoading }) { feed.refresh() }
             .padding(.bottom, 12)
         }
         .onAppear {

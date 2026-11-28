@@ -16,6 +16,11 @@ final class FeedRegistry {
         return m
     }
 
+    /// 这几个键里还有没有正在取数据的（下拉刷新的「正在刷新」状态靠它收尾）
+    func anyLoading(_ keys: [String]) -> Bool {
+        keys.contains { models[$0]?.isLoading == true }
+    }
+
     /// 推荐页那 6 个榜单按顺序强制重搜：交给 RankGate 排队，避免一起发请求被风控
     func refreshAll(_ keys: [String]) {
         for key in keys {
