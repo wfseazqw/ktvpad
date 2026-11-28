@@ -54,10 +54,13 @@ struct SongTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             ZStack(alignment: .bottomTrailing) {
-                // 宽度必须按列宽来：只给高度的话，封面会按图片自己的比例撑宽，比列还宽就被居中溢出，右边压住左边
-                CoverImage(urlString: song.cover)
+                // 先把盒子钉死成「列宽 × 104」，图片放进 overlay 里撑满、就地裁掉溢出。
+                // 只写 .frame(maxWidth:) 是约束不住的：CoverImage 里是 resizable + aspectRatio(.fill)，
+                // 最后仍会按图片自己的比例算宽度，比列宽更宽就左右各溢一半，右边压住左边那张。
+                Color.clear
                     .frame(maxWidth: .infinity)
                     .frame(height: 104)
+                    .overlay { CoverImage(urlString: song.cover) }
                     .clipped()
                     .cornerRadius(9)
                 Text(song.duration)
@@ -448,7 +451,7 @@ struct RecommendView: View {
                     carousel
                     ForEach(ranks, id: \.keyword) { r in
                         RankBlock(title: r.title, subtitle: r.subtitle, cover: r.cover,
-                                  keyword: r.keyword, onPick: onPick)
+                                  keyword: r.keyword, onRun: onRun, onPick: onPick)
                     }
                 }
                 .padding(.vertical, 16)
@@ -890,6 +893,8 @@ struct RankBlock: View {
     let subtitle: String
     let cover: String
     let keyword: String
+    /// 点封面那块进完整榜单页（复用搜索结果页，词就是这个榜自己的关键词）
+    var onRun: (String) -> Void
     var onPick: (Song) -> Void
 
     /// 数据不随视图走：放在 FeedRegistry 里，切板块回来还是同一份，不重搜
@@ -897,11 +902,13 @@ struct RankBlock: View {
     @EnvironmentObject var store: QueueStore
 
     init(title: String, subtitle: String, cover: String, keyword: String,
+         onRun: @escaping (String) -> Void,
          onPick: @escaping (Song) -> Void) {
         self.title = title
         self.subtitle = subtitle
         self.cover = cover
         self.keyword = keyword
+        self.onRun = onRun
         self.onPick = onPick
         self._feed = ObservedObject(wrappedValue: FeedRegistry.shared.model("rank:" + keyword))
     }
@@ -972,6 +979,9 @@ struct RankBlock: View {
             .frame(height: 96)
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            // 只有封面这一块可点：进这个榜的完整列表页。下面的歌行各自管各自，不相干
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .onTapGesture { onRun(keyword) }
             .overlay(alignment: .topTrailing) {
                 if !feed.songs.isEmpty {
                     PlayAllButton(count: feed.songs.count, compact: true) {
@@ -1051,6 +1061,9 @@ struct RankBlock: View {
             .frame(width: 240, height: 150)
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            // 同上：封面这块可点，进完整榜单页
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .onTapGesture { onRun(keyword) }
             .overlay(alignment: .topTrailing) {
                 if !feed.songs.isEmpty {
                     PlayAllButton(count: feed.songs.count, compact: true) {
