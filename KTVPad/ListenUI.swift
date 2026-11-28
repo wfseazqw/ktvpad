@@ -1129,7 +1129,7 @@ struct ListenNowPlaying: View {
                             ListenLyricPanel(song: song,
                                              progress: listen.progress,
                                              duration: listen.duration,
-                                             height: compact ? 220 : 300,
+                                             height: compact ? 330 : 450,
                                              onSeek: { t in
                                                  guard listen.duration > 1 else { return }
                                                  listen.seek(ratio: min(max(t / listen.duration, 0), 1))
@@ -1138,7 +1138,8 @@ struct ListenNowPlaying: View {
                             disc(song)
                         }
                     }
-                    .frame(height: compact ? 230 : 310)
+                    // 歌词这一面往上多占一半，唱片那一面还是原来的高度
+                    .frame(height: showLyrics ? (compact ? 340 : 460) : (compact ? 230 : 310))
                     .contentShape(Rectangle())
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 20)
@@ -1503,13 +1504,13 @@ struct ListenLyricPanel: View {
         } label: {
             VStack(spacing: 4) {
                 Text(line.text)
-                    .font(.system(size: cur ? 17 : 13, weight: cur ? .semibold : .regular))
+                    .font(.system(size: cur ? 18 : 14, weight: cur ? .semibold : .regular))
                     .foregroundColor(cur ? .white : Color.white.opacity(0.48))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if !line.trans.isEmpty {
                     Text(line.trans)
-                        .font(.system(size: cur ? 12.5 : 10.5))
+                        .font(.system(size: cur ? 13.5 : 11.5))
                         .foregroundColor(cur ? KTV.accentFlat.opacity(0.95) : Color.white.opacity(0.32))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
