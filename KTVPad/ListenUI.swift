@@ -1426,8 +1426,8 @@ struct ListenSongActions: View {
                 }
 
                 HStack(spacing: 8) {
-                    action("播放下一首", "text.insert", onPlayNext)
                     action("播放", "play.fill", onPlay)
+                    action("下一首播放", "text.insert", onPlayNext)
                     action("加入列表", "text.badge.plus", onAddToList)
                     action(listen.isFavorite(song) ? "取消收藏" : "收藏",
                            listen.isFavorite(song) ? "heart.fill" : "heart",
@@ -1488,52 +1488,53 @@ struct SwipeDeleteRow<Content: View>: View {
     }
 
     var body: some View {
-        ZStack(alignment: .trailing) {
-            if dx < -6 {
-                Button(action: {
+        content
+            .offset(x: dx)
+            .contentShape(Rectangle())
+            // 点击自己认：滑开过的那一行，点一下只是收回去，不播
+            .onTapGesture {
+                if dx < -1 {
                     withAnimation(.easeOut(duration: 0.16)) { dx = 0 }
-                    onDelete()
-                }) {
-                    Text("删除")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(width: 80)
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
+                } else {
+                    onTap()
                 }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.82, green: 0.18, blue: 0.22)))
             }
-            content
-                .offset(x: dx)
-                .contentShape(Rectangle())
-                // 点击自己认：滑开过的那一行，点一下只是收回去，不播
-                .onTapGesture {
-                    if dx < -1 {
-                        withAnimation(.easeOut(duration: 0.16)) { dx = 0 }
-                    } else {
-                        onTap()
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 16)
+                    .onChanged { v in
+                        guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                        let base = dragBase ?? dx
+                        if dragBase == nil { dragBase = dx }
+                        dx = max(-80, min(0, base + v.translation.width))
                     }
-                }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 16)
-                        .onChanged { v in
-                            guard abs(v.translation.width) > abs(v.translation.height) else { return }
-                            let base = dragBase ?? dx
-                            if dragBase == nil { dragBase = dx }
-                            dx = max(-80, min(0, base + v.translation.width))
-                        }
-                        .onEnded { v in
-                            if abs(v.translation.width) > abs(v.translation.height) {
-                                withAnimation(.easeOut(duration: 0.16)) {
-                                    dx = (dx < -36 || v.translation.width < -60) ? -80 : 0
-                                }
+                    .onEnded { v in
+                        if abs(v.translation.width) > abs(v.translation.height) {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                dx = (dx < -36 || v.translation.width < -60) ? -80 : 0
                             }
-                            dragBase = nil
                         }
-                )
-        }
+                        dragBase = nil
+                    }
+            )
+            // 删除按钮放在最上层：露出来的那条 80pt 全归它，行抢不到这次点击
+            .overlay(alignment: .trailing) {
+                if dx < -6 {
+                    Button(action: {
+                        withAnimation(.easeOut(duration: 0.16)) { dx = 0 }
+                        onDelete()
+                    }) {
+                        Text("删除")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 80)
+                            .frame(maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .background(RoundedRectangle(cornerRadius: 10)
+                        .fill(Color(red: 0.82, green: 0.18, blue: 0.22)))
+                }
+            }
     }
 }
 

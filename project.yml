@@ -39,8 +39,8 @@ targets:
       properties:
         CFBundleDisplayName: 随心K
         CFBundleName: 随心K
-        CFBundleShortVersionString: "1.12.36"
-        CFBundleVersion: "89"
+        CFBundleShortVersionString: "1.12.37"
+        CFBundleVersion: "90"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIViewControllerBasedStatusBarAppearance: false
@@ -64,6 +64,7 @@ targets:
         NSPhotoLibraryUsageDescription: 用于选择封面图片（暂未使用）
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+
 
 
 
