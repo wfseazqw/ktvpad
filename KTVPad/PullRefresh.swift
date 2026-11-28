@@ -1,106 +1,45 @@
 import SwiftUI
+import UIKit
 
-/// 下拉刷新的位移探针
-struct PullRefreshOffsetKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
+/// 刷新结果提示：整页共用一条。
+/// 「正在刷新」由系统原生下拉控件自己转圈，这里只报结果，不再自己画「下拉刷新/松手刷新」。
+final class RefreshFeedback: ObservableObject {
+    static let shared = RefreshFeedback()
 
-/// 放在 ScrollView 内容最上面，只用来读“被拉了多远”，不占高度。
-/// 顺手把底层的 UIScrollView 设成“始终可回弹”：内容不满一屏时本来拉不动，下拉刷新就按不出来。
-struct PullRefreshAnchor: View {
-    let space: String
+    @Published private(set) var text = ""
+    private var token = UUID()
 
-    var body: some View {
-        GeometryReader { g in
-            Color.clear
-                .preference(key: PullRefreshOffsetKey.self,
-                            value: g.frame(in: .named(space)).minY)
-        }
-        .frame(height: 0)
-        .background(ScrollBounceEnabler())
-    }
-}
-
-/// 找到自己所在的 UIScrollView，打开 alwaysBounceVertical。
-/// 视图层级是 SwiftUI 生成的，可能还没挂好，所以隔一小会儿再试两次。
-private struct ScrollBounceEnabler: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView {
-        let v = UIView()
-        v.backgroundColor = .clear
-        v.isUserInteractionEnabled = false
-        return v
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) {
-        enable(from: uiView, attempt: 0)
-    }
-
-    private func enable(from view: UIView, attempt: Int) {
-        DispatchQueue.main.async {
-            var p: UIView? = view.superview
-            while let cur = p {
-                if let sv = cur as? UIScrollView {
-                    if !sv.alwaysBounceVertical { sv.alwaysBounceVertical = true }
-                    return
-                }
-                p = cur.superview
-            }
-            guard attempt < 3 else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                enable(from: view, attempt: attempt + 1)
-            }
+    /// 只在主线程被调用（下拉回调、定时收尾都在主线程）
+    func show(_ t: String, seconds: Double = 1.6) {
+        let k = UUID()
+        token = k
+        text = t
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self = self, self.token == k else { return }
+            self.text = ""
         }
     }
 }
 
-/// 下拉刷新的状态机：拉到阈值就触发一次，然后盯着列表忙不忙，忙完给一句「已刷新」
-@MainActor
-final class PullRefresher: ObservableObject {
-    enum Phase: Equatable { case idle, pull, ready, refreshing, done }
+/// 下拉触发之后的收尾：发请求 → 等列表忙完 → 收起系统转圈 → 报一句结果。
+/// 手势和转圈都由系统控件负责，这里不读任何位移，不会再出现「没拉就自己刷新」。
+final class RefreshCoordinator: NSObject {
+    var onRefresh: @MainActor () -> Void = {}
+    var isBusy: @MainActor () -> Bool = { false }
+    var failed: @MainActor () -> Bool = { false }
 
-    @Published private(set) var phase: Phase = .idle
-
-    private var armed = true
-    private var action: @MainActor () -> Void = {}
-    private var busy: @MainActor () -> Bool = { false }
+    private weak var control: UIRefreshControl?
     private var startedAt = Date()
     private var sawBusy = false
     private var quietAt: Date?
 
-    func pulled(_ y: CGFloat,
-                action: @MainActor @escaping () -> Void,
-                busy: @MainActor @escaping () -> Bool) {
-        self.action = action
-        self.busy = busy
-
-        // 正在刷 / 刚刷完：这会儿的位移不参与判断
-        if phase == .refreshing || phase == .done { return }
-
-        if y < 8 { armed = true }
-
-        if y > 60 {
-            if armed {
-                armed = false
-                start()
-            } else {
-                phase = .ready
-            }
-        } else if y > 8 {
-            phase = .pull
-        } else {
-            phase = .idle
-        }
-    }
-
-    private func start() {
-        phase = .refreshing
+    @objc func fired(_ sender: UIRefreshControl) {
+        control = sender
         startedAt = Date()
         sawBusy = false
         quietAt = nil
-        action()
+        let act = onRefresh
+        Task { @MainActor in act() }
         poll()
     }
 
@@ -110,109 +49,143 @@ final class PullRefresher: ObservableObject {
         }
     }
 
-    private func tick() {
-        guard phase == .refreshing else { return }
+    @MainActor private func tick() {
+        guard let c = control, c.isRefreshing else { return }
 
-        if busy() {
+        if isBusy() {
             sawBusy = true
             quietAt = nil
         } else if sawBusy && quietAt == nil {
+            // 忙完之后的第一次安静：再等 0.6 秒，避开榜单那种 500ms 一块的排队间隙
             quietAt = Date()
         }
 
         let elapsed = Date().timeIntervalSince(startedAt)
 
-        // 忙过、又连续安静 0.6 秒就算刷完（0.6 秒是留给榜单那种 500ms 一块的排队间隙）
         if let q = quietAt, Date().timeIntervalSince(q) > 0.6 {
-            finish()
+            finish(c)
             return
         }
-        // 一直没忙过（命中缓存之类）：1.4 秒后收尾，别一直挂着
-        if !sawBusy && elapsed > 1.4 {
-            finish()
+        // 一直没忙过（命中当天缓存 / 本机数据）：1.5 秒收尾，别让转圈一直转
+        if !sawBusy && elapsed > 1.5 {
+            finish(c)
             return
         }
         if elapsed > 8 {
-            finish()
+            finish(c)
             return
         }
         poll()
     }
 
-    private func finish() {
-        phase = .done
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { [weak self] in
-            Task { @MainActor in
-                guard let self = self, self.phase == .done else { return }
-                self.phase = .idle
-            }
-        }
+    @MainActor private func finish(_ c: UIRefreshControl) {
+        c.endRefreshing()
+        RefreshFeedback.shared.show(failed() ? "没取到，稍后再试" : "已刷新")
     }
 }
 
-/// 给 ScrollView 加下拉刷新：往下拉超过 60 触发一次，松回去才重新上膛（不重复触发），
-/// 顶部浮一个小提示：下拉刷新 / 松手刷新 / 正在刷新… / 已刷新
-@MainActor
-struct PullToRefreshModifier: ViewModifier {
-    let space: String
+/// 把系统原生的 `UIRefreshControl` 挂到列表底层真正的 `UIScrollView` 上。
+/// 视图层级是 SwiftUI 生成的，可能还没挂好，所以隔一小会儿再试几次。
+enum RefreshInstaller {
+    /// 从内容里的子视图往上找，第一个 `UIScrollView` 就是这张列表的滚动视图
+    static func enclosingScrollView(from view: UIView) -> UIScrollView? {
+        var p: UIView? = view.superview
+        while let cur = p {
+            if let sv = cur as? UIScrollView { return sv }
+            p = cur.superview
+        }
+        return nil
+    }
+
+    static func attach(from view: UIView, coordinator: RefreshCoordinator, attempt: Int = 0) {
+        DispatchQueue.main.async {
+            guard let sv = enclosingScrollView(from: view) else {
+                guard attempt < 3 else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    attach(from: view, coordinator: coordinator, attempt: attempt + 1)
+                }
+                return
+            }
+            install(on: sv, coordinator: coordinator)
+        }
+    }
+
+    static func install(on sv: UIScrollView, coordinator: RefreshCoordinator) {
+        // 内容不满一屏时也要能拉下来
+        if !sv.alwaysBounceVertical { sv.alwaysBounceVertical = true }
+
+        if let c = sv.refreshControl {
+            // 已经有控件：只换回调，避免重复挂
+            c.removeTarget(nil, action: nil, for: .valueChanged)
+            c.addTarget(coordinator, action: #selector(RefreshCoordinator.fired(_:)), for: .valueChanged)
+            return
+        }
+        let c = UIRefreshControl()
+        c.tintColor = UIColor.white
+        c.addTarget(coordinator, action: #selector(RefreshCoordinator.fired(_:)), for: .valueChanged)
+        sv.refreshControl = c
+    }
+}
+
+private struct NativeRefreshInstaller: UIViewRepresentable {
     let onRefresh: @MainActor () -> Void
     let isBusy: @MainActor () -> Bool
+    let failed: @MainActor () -> Bool
 
-    @StateObject private var refresher = PullRefresher()
+    func makeCoordinator() -> RefreshCoordinator { RefreshCoordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        v.isUserInteractionEnabled = false
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        // 每次更新都换成当前闭包：换关键词、换数据源也不会用到旧的
+        context.coordinator.onRefresh = onRefresh
+        context.coordinator.isBusy = isBusy
+        context.coordinator.failed = failed
+        RefreshInstaller.attach(from: uiView, coordinator: context.coordinator)
+    }
+}
+
+/// 放在列表内容最上面：不占高度，只负责把原生下拉刷新接到这张列表上
+struct PullRefreshAnchor: View {
+    let isBusy: @MainActor () -> Bool
+    let failed: @MainActor () -> Bool
+    let onRefresh: @MainActor () -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(height: 0)
+            .background(NativeRefreshInstaller(onRefresh: onRefresh, isBusy: isBusy, failed: failed))
+    }
+}
+
+/// 下拉结束后那一条「已刷新 / 没取到」
+struct RefreshBadgeModifier: ViewModifier {
+    @ObservedObject private var feedback = RefreshFeedback.shared
 
     func body(content: Content) -> some View {
-        content
-            .coordinateSpace(name: space)
-            .onPreferenceChange(PullRefreshOffsetKey.self) { y in
-                refresher.pulled(y, action: onRefresh, busy: isBusy)
+        content.overlay(alignment: .top) {
+            if !feedback.text.isEmpty {
+                Text(feedback.text)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.white.opacity(0.92))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(Color.black.opacity(0.62)))
+                    .padding(.top, 10)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
-            .overlay(alignment: .top) {
-                badge
-            }
-    }
-
-    @ViewBuilder private var badge: some View {
-        switch refresher.phase {
-        case .idle:
-            EmptyView()
-        case .pull:
-            pill(icon: "arrow.down", text: "下拉刷新", spinning: false)
-        case .ready:
-            pill(icon: "arrow.up", text: "松手刷新", spinning: false)
-        case .refreshing:
-            pill(icon: nil, text: "正在刷新…", spinning: true)
-        case .done:
-            pill(icon: "checkmark.circle.fill", text: "已刷新", spinning: false)
         }
-    }
-
-    private func pill(icon: String?, text: String, spinning: Bool) -> some View {
-        HStack(spacing: 6) {
-            if spinning {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                    .scaleEffect(0.6)
-                    .frame(width: 14, height: 14)
-            } else if let icon = icon {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
-            }
-            Text(text)
-                .font(.system(size: 12, weight: .medium))
-        }
-        .foregroundColor(.white.opacity(0.92))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
-        .background(Capsule().fill(Color.black.opacity(0.55)))
-        .padding(.top, 8)
-        .allowsHitTesting(false)
     }
 }
 
 extension View {
-    func pullToRefresh(space: String,
-                       isBusy: @escaping @MainActor () -> Bool,
-                       action: @escaping @MainActor () -> Void) -> some View {
-        modifier(PullToRefreshModifier(space: space, onRefresh: action, isBusy: isBusy))
+    func pullRefreshBadge() -> some View {
+        modifier(RefreshBadgeModifier())
     }
 }

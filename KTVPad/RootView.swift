@@ -26,12 +26,15 @@ struct RootView: View {
 
     private var compact: Bool { hSize == .compact }
 
-    @StateObject private var feed = FeedModel()
     @State private var tab: Tab = .recommend
+    /// 已经建过一次的页签：建过就一直留着，来回切只是显示/隐藏，不销毁、不重建
+    @State private var visitedTabs: Set<Tab> = [.recommend]
     @State private var searchText = ""
     @State private var showSettings = false
     /// 搜索结果直接替换主画面（顶栏就是输入框，不再弹独立的搜索层）
     @State private var showingResults = false
+    /// 结果页现在挂着哪个关键词：每个关键词各有一份常驻数据（歌单/歌手/顶搜共用这套）
+    @State private var resultKeyword = ""
     @State private var showQueue = false
     @State private var toast: String = ""
     @State private var idleCount = 0
@@ -79,11 +82,11 @@ struct RootView: View {
                         compact: compact,
                         onSettings: { showSettings = true },
                         onClearQueue: { store.clearPending() }) { newTab in
-                    feed.clear()
                     showingResults = false
                     showQueue = false
                     barPanel = .none
                     tab = newTab
+                    visitedTabs.insert(newTab)
                 }
                 .frame(width: compact ? 66 : 95)
 
@@ -273,48 +276,77 @@ struct RootView: View {
     // MARK: - 内容区
 
     @ViewBuilder private var content: some View {
-        if showingResults {
-            // 搜索结果直接换掉主画面（不再弹第二层），左上角返回回到刚才那个页签
-            FeedResultView(feed: feed, onBack: { showingResults = false }, onPick: pick)
-                .environmentObject(store)
-        } else {
-            switch tab {
-            case .recommend:
-                RecommendView(onRun: runFromTab, onPick: pick)
-            case .singer:
-                SingerView(onRun: runFromTab)
-            case .category:
-                CategoryView(onPick: pick)
-            case .playlist:
-                PlaylistView(onRun: runFromTab)
-            case .mine:
-                MineView(onPick: pick)
+        ZStack(alignment: .topLeading) {
+            // 五个页签建过一次就一直留着：来回切只是换谁在前，不销毁、不重建，
+            // 数据和滚动位置都保持原样；要取新数据只认「下拉刷新」
+            ForEach(Tab.allCases, id: \.self) { t in
+                if visitedTabs.contains(t) {
+                    page(t)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .opacity(t == tab && !showingResults ? 1 : 0)
+                        .allowsHitTesting(t == tab && !showingResults)
+                        .zIndex(t == tab && !showingResults ? 1 : 0)
+                }
             }
+
+            if showingResults, !resultKeyword.isEmpty {
+                // 结果页数据按关键词常驻：当天再点同一个歌单/歌手/搜索词，直接用上次那份，不再发请求
+                FeedResultView(feed: FeedRegistry.shared.model("search:" + resultKeyword),
+                               onBack: { showingResults = false },
+                               onPick: pick)
+                    .environmentObject(store)
+                    .zIndex(2)
+            }
+        }
+    }
+
+    @ViewBuilder private func page(_ t: Tab) -> some View {
+        switch t {
+        case .recommend:
+            RecommendView(onRun: runFromTab, onPick: pick)
+        case .singer:
+            SingerView(onRun: runFromTab)
+        case .category:
+            CategoryView(onPick: pick)
+        case .playlist:
+            PlaylistView(onRun: runFromTab)
+        case .mine:
+            MineView(onPick: pick)
         }
     }
 
     private func runFromTab(_ keyword: String) {
         searchText = keyword
-        showingResults = true
-        feed.run(keyword, type: store.defaultSourceType)
+        openResults(keyword)
     }
 
-    /// 顶栏回车 / iPad 上的放大镜按钮：搜当前关键词，结果直接换掉主画面
+    /// 打开结果页：同一个关键词当天已经取过就直接用那份，不联网；要新的只认下拉刷新
+    private func openResults(_ keyword: String, type: Int? = nil) {
+        let base = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty else { return }
+        let m = FeedRegistry.shared.model("search:" + base)
+        if let type = type {
+            m.run(base, type: type)
+        } else if !m.hasRun {
+            m.run(base, type: store.defaultSourceType)
+        }
+        resultKeyword = base
+        showingResults = true
+    }
+
+    /// 顶栏回车：搜当前关键词，结果直接换掉主画面
     private func submit() {
         let kw = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !kw.isEmpty else { return }
-        showingResults = true
-        feed.run(kw, type: store.defaultSourceType)
+        openResults(kw)
     }
 
-    /// 顶栏切「伴奏/原唱/不限」：已经在看结果就直接重搜一次
+    /// 顶栏切「伴奏/原唱/不限」：已经在看结果就按新类型重搜一次
     private func selectType(_ i: Int) {
         guard store.defaultSourceType != i else { return }
         store.defaultSourceType = i
-        let kw = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if showingResults, !kw.isEmpty {
-            feed.run(kw, type: i)
-        }
+        guard showingResults, !resultKeyword.isEmpty else { return }
+        openResults(resultKeyword, type: i)
     }
 
     private func pick(_ song: Song) {
@@ -694,6 +726,8 @@ private struct QueuePanel: View {
             } else {
                 ScrollView {
                     VStack(spacing: 6) {
+                        // 已点是本机队列：下拉只重读一遍，不发请求
+                        PullRefreshAnchor(isBusy: { false }, failed: { false }, onRefresh: { })
                         ForEach(Array(store.queue.enumerated()), id: \.element.id) { idx, song in
                             QueueRow(index: idx, song: song, isCurrent: idx == store.currentIndex) { tapped in
                                 menuSong = tapped
@@ -702,6 +736,7 @@ private struct QueuePanel: View {
                     }
                     .padding(.bottom, 8)
                 }
+                .pullRefreshBadge()
                 .confirmationDialog("", isPresented: Binding(
                     get: { menuSong != nil },
                     set: { if !$0 { menuSong = nil } }

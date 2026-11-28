@@ -21,6 +21,11 @@ final class FeedRegistry {
         keys.contains { models[$0]?.isLoading == true }
     }
 
+    /// 这几个键里有没有取失败的（下拉结束时报「没取到」用）
+    func anyFailed(_ keys: [String]) -> Bool {
+        keys.contains { models[$0]?.errorText != nil }
+    }
+
     /// 推荐页那 6 个榜单按顺序强制重搜：交给 RankGate 排队，避免一起发请求被风控
     func refreshAll(_ keys: [String]) {
         for key in keys {

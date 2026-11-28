@@ -350,7 +350,9 @@ struct FeedResultView: View {
 
             ScrollView {
                 VStack(spacing: 0) {
-                    PullRefreshAnchor(space: "feedList")
+                    PullRefreshAnchor(isBusy: { feed.isLoading },
+                                      failed: { feed.errorText != nil },
+                                      onRefresh: { feed.refresh() })
                 if feed.songs.isEmpty && !feed.isLoading {
                     VStack(spacing: 10) {
                         Image(systemName: "music.mic")
@@ -378,7 +380,7 @@ struct FeedResultView: View {
                 }
                 }
             }
-            .pullToRefresh(space: "feedList", isBusy: { feed.isLoading }) { feed.refresh() }
+            .pullRefreshBadge()
             .padding(.bottom, 12)
         }
         .background(KTV.bg)
@@ -433,7 +435,9 @@ struct RecommendView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                PullRefreshAnchor(space: "recommendPage")
+                PullRefreshAnchor(isBusy: { FeedRegistry.shared.anyLoading(rankKeys) },
+                                  failed: { FeedRegistry.shared.anyFailed(rankKeys) },
+                                  onRefresh: { FeedRegistry.shared.refreshAll(rankKeys) })
                 VStack(alignment: .leading, spacing: compact ? 14 : 20) {
                     carousel
                     ForEach(ranks, id: \.keyword) { r in
@@ -444,10 +448,7 @@ struct RecommendView: View {
                 .padding(.vertical, 16)
             }
         }
-        .pullToRefresh(space: "recommendPage",
-                       isBusy: { FeedRegistry.shared.anyLoading(rankKeys) }) {
-            FeedRegistry.shared.refreshAll(rankKeys)
-        }
+        .pullRefreshBadge()
         .background(KTV.bg)
     }
 
@@ -1309,7 +1310,9 @@ private struct CategoryListPane: View {
 
             ScrollView {
                 VStack(spacing: 0) {
-                    PullRefreshAnchor(space: "catList")
+                    PullRefreshAnchor(isBusy: { feed.isLoading },
+                                      failed: { feed.errorText != nil },
+                                      onRefresh: { feed.refresh() })
                     if feed.songs.isEmpty {
                         Text(feed.isLoading ? "正在加载…" : (feed.errorText ?? "这个分类暂时没取到歌"))
                             .font(.system(size: 14))
@@ -1332,7 +1335,7 @@ private struct CategoryListPane: View {
                     }
                 }
             }
-            .pullToRefresh(space: "catList", isBusy: { feed.isLoading }) { feed.refresh() }
+            .pullRefreshBadge()
             .padding(.bottom, 12)
         }
         .onAppear {
@@ -1485,6 +1488,9 @@ struct MineView: View {
             .padding(.bottom, 10)
 
             ScrollView {
+                VStack(spacing: 0) {
+                    // 本机数据（收藏/最近唱过）：下拉只重读一遍，不发请求
+                    PullRefreshAnchor(isBusy: { false }, failed: { false }, onRefresh: { })
                 if songs.isEmpty {
                     VStack(spacing: 10) {
                         Image(systemName: tab == 0 ? "heart" : "clock")
@@ -1508,7 +1514,9 @@ struct MineView: View {
                     .padding(.horizontal, compact ? 12 : 20)
                     .padding(.bottom, 16)
                 }
+                }
             }
+            .pullRefreshBadge()
         }
         .background(KTV.bg)
     }

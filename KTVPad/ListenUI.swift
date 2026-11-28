@@ -555,7 +555,9 @@ struct ListenLibraryTab: View {
         } else {
             ScrollView {
                 VStack(spacing: 0) {
-                    PullRefreshAnchor(space: "listenList")
+                    PullRefreshAnchor(isBusy: { loading },
+                                      failed: { !errorText.isEmpty },
+                                      onRefresh: { load(keyword, force: true) })
                     VStack(spacing: 6) {
                         ForEach(songs) { song in
                             ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
@@ -567,7 +569,7 @@ struct ListenLibraryTab: View {
                     .padding(.vertical, 10)
                 }
             }
-            .pullToRefresh(space: "listenList", isBusy: { loading }) { load(keyword, force: true) }
+            .pullRefreshBadge()
         }
     }
 
