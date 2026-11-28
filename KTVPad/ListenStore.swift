@@ -111,6 +111,19 @@ final class ListenStore: ObservableObject {
         playCurrent()
     }
 
+    /// 点列表里的某一首：只把这一首放进队列（已有的队列不动），并切到它播
+    /// 想听一整份列表用列表页的「全部播放」
+    func playAppended(_ song: Song) {
+        skipGuard = 0
+        if let i = queue.firstIndex(where: { $0.id == song.id }) {
+            index = i
+        } else {
+            queue.append(song)
+            index = queue.count - 1
+        }
+        playCurrent()
+    }
+
     func playIndex(_ i: Int) {
         guard i >= 0, i < queue.count else { return }
         skipGuard = 0

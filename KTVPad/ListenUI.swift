@@ -169,6 +169,11 @@ struct ListenRootView: View {
                                  keyword: libraryKeyword,
                                  trigger: searchTick,
                                  onClose: { showList = false },
+                                 onPlayOne: { song in
+                    listen.playAppended(song)
+                    showList = false
+                    tab = .playing
+                },
                                  onPick: { song, list in
                     listen.play(song, in: list)
                     showList = false
@@ -223,7 +228,11 @@ struct ListenRootView: View {
                           onOpenQueue: { showQueue = true },
                           onOpenFavorites: { showFavorites = true },
                           onOpenRecent: { showRecent = true },
-                          onOpenSettings: { showSettings = true }) { song, list in
+                          onOpenSettings: { showSettings = true },
+                          onPlayOne: { song in
+                listen.playAppended(song)
+                tab = .playing
+            }) { song, list in
                 listen.play(song, in: list)
                 tab = .playing
             }
@@ -550,6 +559,9 @@ struct ListenLibraryTab: View {
     let keyword: String
     let trigger: Int
     var onClose: () -> Void
+    /// 点单首：只把这一首放进队列
+    var onPlayOne: (Song) -> Void
+    /// 整份列表成为队列（「全部播放」）
     var onPick: (Song, [Song]) -> Void
 
     @ObservedObject private var listen = ListenStore.shared
@@ -675,7 +687,7 @@ struct ListenLibraryTab: View {
                     VStack(spacing: 6) {
                         ForEach(songs) { song in
                             ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
-                                onPick(song, songs)
+                                onPlayOne(song)
                             }
                         }
                     }
@@ -740,6 +752,9 @@ struct ListenMineTab: View {
     var onOpenFavorites: () -> Void
     var onOpenRecent: () -> Void
     var onOpenSettings: () -> Void
+    /// 点单首：只把这一首放进队列
+    var onPlayOne: (Song) -> Void
+    /// 整份列表成为队列（「全部播放」）
     var onPick: (Song, [Song]) -> Void
 
     @ObservedObject private var listen = ListenStore.shared
@@ -875,7 +890,7 @@ struct ListenMineTab: View {
                 VStack(spacing: 6) {
                     ForEach(listen.favorites) { song in
                         ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
-                            onPick(song, listen.favorites)
+                            onPlayOne(song)
                         }
                     }
                 }
@@ -949,7 +964,7 @@ struct ListenMineTab: View {
                 VStack(spacing: 6) {
                     ForEach(sortedRecent) { song in
                         ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
-                            onPick(song, sortedRecent)
+                            onPlayOne(song)
                         }
                     }
                 }
