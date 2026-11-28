@@ -1123,11 +1123,34 @@ struct ListenNowPlaying: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 if let song = listen.current {
-                    if showLyrics {
-                        lyricsPanel(song)
-                    } else {
-                        disc(song)
+                    // 唱片区：右滑是唱片、左滑是歌词，两块共用同一块地方
+                    ZStack {
+                        if showLyrics {
+                            ListenLyricPanel(song: song,
+                                             progress: listen.progress,
+                                             duration: listen.duration,
+                                             height: compact ? 220 : 300,
+                                             onSeek: { t in
+                                                 guard listen.duration > 1 else { return }
+                                                 listen.seek(ratio: min(max(t / listen.duration, 0), 1))
+                                             })
+                        } else {
+                            disc(song)
+                        }
                     }
+                    .frame(height: compact ? 230 : 310)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 20)
+                            .onEnded { v in
+                                let dx = v.translation.width
+                                let dy = v.translation.height
+                                guard abs(dx) > 55, abs(dx) > abs(dy) * 1.5 else { return }
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    showLyrics = (dx < 0)
+                                }
+                            }
+                    )
                     info(song)
                     progressBar
                     controls
@@ -1251,40 +1274,6 @@ struct ListenNowPlaying: View {
         .rotationEffect(.degrees(spin ? 360 : 0))
         .animation(spin ? Animation.linear(duration: 26).repeatForever(autoreverses: false) : .default,
                    value: spin)
-        .padding(.top, 10)
-    }
-
-    /// 点歌词键：碟面换成歌词区，播放按钮和进度还在下面
-    private func lyricsPanel(_ song: Song) -> some View {
-        let h: CGFloat = compact ? 220 : 300
-        return VStack(spacing: 8) {
-            Text("歌词")
-                .font(.system(size: 11))
-                .foregroundColor(.white.opacity(0.45))
-            ScrollView {
-                VStack(spacing: 10) {
-                    Text("《\(song.title)》")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.white.opacity(0.80))
-                        .multilineTextAlignment(.center)
-                    Text("这首歌还没有歌词")
-                        .font(.system(size: 12))
-                        .foregroundColor(.white.opacity(0.55))
-                    Text("歌词源还没接上，接上之后这里会跟着播放逐句滚。")
-                        .font(.system(size: 10))
-                        .foregroundColor(KTV.dim)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 10)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 4)
-                .padding(.bottom, 8)
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity)
-        .frame(height: h)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Color.black.opacity(0.30)))
         .padding(.top, 10)
     }
 
@@ -1433,6 +1422,160 @@ struct ListenNowPlaying: View {
 
     private func refreshInsets() {
         listenApplyInsets { e in insets = e }
+    }
+}
+
+// MARK: - 歌词页
+
+/// 唱片区翻到歌词那一面：跟着播放逐句走，当前一句放大居中，点某一句直接跳那一秒
+struct ListenLyricPanel: View {
+    let song: Song
+    let progress: Double
+    let duration: Double
+    let height: CGFloat
+    var onSeek: (Double) -> Void
+
+    @State private var lines: [LyricLine] = []
+    @State private var loading = true
+    @State private var loadedRid = ""
+    @State private var idx = -1
+    /// 手动滚歌词的时候先别自动跟，免得跟手指抢
+    @State private var holdUntil = Date()
+
+    var body: some View {
+        Group {
+            if loading {
+                tip("歌词加载中…")
+            } else if lines.isEmpty {
+                tip("这首歌没有歌词")
+            } else {
+                list
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .background(RoundedRectangle(cornerRadius: 18).fill(Color.black.opacity(0.30)))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .padding(.top, 10)
+        .onAppear { reload() }
+        .onChange(of: song.bvid) { _ in reload() }
+        .onChange(of: progress) { p in
+            let i = index(at: p)
+            if i != idx { idx = i }
+        }
+    }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                LazyVStack(spacing: 12) {
+                    ForEach(lines) { line in
+                        row(line).id(line.id)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, height / 2)
+            }
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                         .init(color: .black, location: 0.14),
+                                         .init(color: .black, location: 0.86),
+                                         .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .onChange(of: idx) { i in
+                guard i >= 0, i < lines.count, Date() >= holdUntil else { return }
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    proxy.scrollTo(lines[i].id, anchor: .center)
+                }
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { _ in holdUntil = Date().addingTimeInterval(3) }
+            )
+        }
+    }
+
+    private func row(_ line: LyricLine) -> some View {
+        let cur = line.id == idx
+        return Button {
+            holdUntil = Date().addingTimeInterval(3)
+            idx = line.id
+            onSeek(line.time)
+        } label: {
+            VStack(spacing: 4) {
+                Text(line.text)
+                    .font(.system(size: cur ? 17 : 13, weight: cur ? .semibold : .regular))
+                    .foregroundColor(cur ? .white : Color.white.opacity(0.48))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !line.trans.isEmpty {
+                    Text(line.trans)
+                        .font(.system(size: cur ? 12.5 : 10.5))
+                        .foregroundColor(cur ? KTV.accentFlat.opacity(0.95) : Color.white.opacity(0.32))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(.easeInOut(duration: 0.18), value: idx)
+    }
+
+    private func tip(_ t: String) -> some View {
+        VStack(spacing: 6) {
+            Text(t)
+                .font(.system(size: 12))
+                .foregroundColor(.white.opacity(0.55))
+            if !loading {
+                Text(song.title)
+                    .font(.system(size: 11))
+                    .foregroundColor(KTV.dim)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 当前进度落在哪一句（二分：最后一条时间 ≤ 进度）
+    private func index(at t: Double) -> Int {
+        guard !lines.isEmpty else { return -1 }
+        if t < lines[0].time - 0.15 { return -1 }
+        var lo = 0, hi = lines.count - 1, ans = 0
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            if lines[mid].time <= t { ans = mid; lo = mid + 1 } else { hi = mid - 1 }
+        }
+        return ans
+    }
+
+    private func reload() {
+        guard let rid = ListenSource.shared.rid(of: song.bvid) else {
+            lines = []; loading = false; loadedRid = ""; idx = -1
+            return
+        }
+        if rid == loadedRid && !lines.isEmpty { return }
+        loadedRid = rid
+        if let c = ListenLyric.shared.cached(rid), !c.isEmpty {
+            lines = c
+            loading = false
+            idx = index(at: progress)
+            return
+        }
+        lines = []
+        loading = true
+        idx = -1
+        let at = progress
+        Task {
+            let l = await ListenLyric.shared.load(rid)
+            await MainActor.run {
+                guard loadedRid == rid else { return }
+                lines = l
+                loading = false
+                idx = index(at: at)
+            }
+        }
     }
 }
 
