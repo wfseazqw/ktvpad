@@ -715,12 +715,14 @@ struct ListenLibraryTab: View {
         errorText = ""
         Task { @MainActor in
             do {
-                let list = try await ListenSource.shared.search(keyword: k, page: 1)
+                let raw = try await ListenSource.shared.search(keyword: k, page: 1)
+                // 网易有些歌只给三四十秒试听：核实不过的直接剔掉，列表里只留能整首放的
+                let list = await ListenSource.shared.playable(raw)
                 ListenListCache.shared.save(k, list)
                 self.songs = list
                 self.loading = false
                 if list.isEmpty {
-                    self.errorText = "没搜到「\(k)」，换个说法试试"
+                    self.errorText = raw.isEmpty ? "没搜到「\(k)」，换个说法试试" : "「\(k)」这些歌都是试听片段，整首放不了"
                 }
             } catch {
                 self.loading = false

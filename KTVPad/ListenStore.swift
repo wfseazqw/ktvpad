@@ -56,6 +56,8 @@ final class ListenStore: ObservableObject {
     private var playToken = UUID()
     /// 这一首已经试过“回落本地音轨”了没有，避免来回重试
     private var fallbackTried = false
+    /// 「只有试听片段」自动跳下一首的连续次数：跳多了就停，免得一路跳到底
+    private var skipGuard = 0
 
     var current: Song? {
         guard index >= 0, index < queue.count else { return nil }
@@ -96,6 +98,7 @@ final class ListenStore: ObservableObject {
 
     /// 在某一份列表里点某一首：整份列表成为播放队列
     func play(_ song: Song, in list: [Song]? = nil) {
+        skipGuard = 0
         if let list = list, let i = list.firstIndex(where: { $0.id == song.id }) {
             queue = list
             index = i
@@ -110,6 +113,7 @@ final class ListenStore: ObservableObject {
 
     func playIndex(_ i: Int) {
         guard i >= 0, i < queue.count else { return }
+        skipGuard = 0
         index = i
         playCurrent()
     }
@@ -230,11 +234,12 @@ final class ListenStore: ObservableObject {
                     // 2 号楼的歌：自己的源取直链，不看 B 站那一套
                     let url = try await ListenSource.shared.streamURL(for: song)
                     guard self.playToken == token else { return }
-                    self.player.load(url: url, referer: "")
+                    self.player.load(url: url, referer: ListenSource.referer, userAgent: ListenSource.userAgent)
                     self.player.play()
                     self.isPlaying = true
                     self.loading = false
                     self.status = ""
+                    self.skipGuard = 0
                     KTVLog.add("listen: 听歌源直连播放 \(song.bvid)")
                 } else {
                     let info = try await BiliService.shared.audioTrack(for: song.bvid)
@@ -250,6 +255,14 @@ final class ListenStore: ObservableObject {
                 guard self.playToken == token else { return }
                 self.loading = false
                 self.isPlaying = false
+                // 只剩试听片段这类：直接跳下一首，别让用户对着一条放不动的歌发呆
+                if let e = error as? ListenSource.ListenError, case .previewOnly = e, self.skipGuard < 4 {
+                    self.skipGuard += 1
+                    self.status = "这首在网易只有试听片段，已跳下一首"
+                    KTVLog.add("listen: 试听片段跳过 \(song.bvid)")
+                    self.next()
+                    return
+                }
                 self.status = error.localizedDescription
                 KTVLog.add("listen: 取音频失败 \(song.bvid) \(error.localizedDescription)")
             }
