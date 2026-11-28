@@ -66,6 +66,18 @@ final class QueueStore: ObservableObject {
     private let service = BiliService.shared
     private var playToken = UUID()
 
+    /// 进了 K 歌（1 号楼）之后：按设置里的「自动播放」开关决定要不要接着唱
+    func autoPlayOnEntering() {
+        guard autoPlayOnLaunch, !queue.isEmpty else { return }
+        status = ""
+        if let song = current {
+            // 刚才在另一栋楼，这边被我停过：接着唱这首
+            play(song)
+        } else {
+            playNext()
+        }
+    }
+
     /// 后台预分离的轮次号：换歌 / 手动切伴奏时 +1，旧的那轮立刻作废
     private var prefetchGeneration = 0
     /// 同一时间只跑一个预分离任务
@@ -116,13 +128,8 @@ final class QueueStore: ObservableObject {
            !songs.isEmpty {
             queue = songs
             currentIndex = -1
-            if autoPlayOnLaunch && !listenMode {
-                // 开着“自动播放”：进来就从第一首接着唱（听歌模式不抢）
-                playNext()
-            } else {
-                // 关着：列表恢复、先不开唱，等用户点「下一首」或长按选「播放」
-                status = "已恢复上次的已点列表：\(songs.count) 首"
-            }
+            // 启动先停在入口页选 1/2 号楼，这里不抢先开唱；进了 K 歌再按开关决定（autoPlayOnEntering）
+            status = "已恢复上次的已点列表：\(songs.count) 首"
         }
         // 之后列表一有变化就存起来
         queueSaver = $queue.sink { [weak self] songs in

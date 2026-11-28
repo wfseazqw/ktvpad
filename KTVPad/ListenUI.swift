@@ -3,17 +3,117 @@ import UIKit
 
 // MARK: - 根视图分流
 
-/// 按设置里的模式分流：K 歌一套（RootView）、听歌一套（ListenRootView）。
-/// 两套各是各的视图树，互不共享；切换时只换这一层，各自的播放器各自停。
+/// 打开 App 先选进哪栋楼：1 号楼 K 歌、2 号楼 听歌。
+/// 选定之后才进对应的视图树；进去以后在板块顶部也能换到另一栋。
+/// 两栋各有各的播放器，切过去时另一栋的声音由 QueueStore.listenMode 负责停掉。
 struct AppRootView: View {
     @EnvironmentObject var store: QueueStore
 
+    /// 本次启动有没有选过（每次启动都要选一次，不记忆上次）
+    @State private var entered = false
+
     var body: some View {
-        if store.listenMode {
-            ListenRootView()
-        } else {
-            RootView()
+        ZStack {
+            if entered {
+                if store.listenMode {
+                    ListenRootView()
+                } else {
+                    RootView()
+                }
+            } else {
+                ModeGateView { listen in
+                    store.listenMode = listen
+                    entered = true
+                    // 自动播放：按设置里的开关，进了对应板块才开始
+                    if listen {
+                        ListenStore.shared.autoPlayOnEntering()
+                    } else {
+                        store.autoPlayOnEntering()
+                    }
+                }
+            }
         }
+    }
+}
+
+/// 启动入口：两块地板，选哪块进哪栋
+struct ModeGateView: View {
+    var onPick: (Bool) -> Void
+
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
+
+    var body: some View {
+        ZStack {
+            KTV.bg.ignoresSafeArea()
+
+            VStack(spacing: compact ? 26 : 34) {
+                VStack(spacing: 6) {
+                    Text("随心K")
+                        .font(.system(size: 30, weight: .heavy))
+                        .foregroundColor(.white)
+                    Text("先选一栋楼")
+                        .font(.system(size: 12))
+                        .foregroundColor(KTV.dim)
+                }
+
+                HStack(spacing: 14) {
+                    card(title: "K歌",
+                         floor: "1 号楼",
+                         note: "伴奏 · 点歌 · 话筒",
+                         icon: "music.mic",
+                         accent: true) { onPick(false) }
+                    card(title: "听歌",
+                         floor: "2 号楼",
+                         note: "原唱 · 纯音频 · 单曲 15 分钟内",
+                         icon: "headphones",
+                         accent: false) { onPick(true) }
+                }
+                .frame(maxWidth: compact ? .infinity : 620)
+
+                Text("进去之后，板块顶部的按钮随时能换另一栋")
+                    .font(.system(size: 10))
+                    .foregroundColor(.white.opacity(0.35))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 24)
+        }
+    }
+
+    private func card(title: String, floor: String, note: String, icon: String,
+                      accent: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: compact ? 10 : 14) {
+                Image(systemName: icon)
+                    .font(.system(size: compact ? 30 : 34, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(height: compact ? 34 : 40)
+                VStack(spacing: 4) {
+                    Text(floor)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.45))
+                    Text(title)
+                        .font(.system(size: compact ? 26 : 30, weight: .heavy))
+                        .foregroundColor(.white)
+                    Text(note)
+                        .font(.system(size: 10))
+                        .foregroundColor(.white.opacity(0.55))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, compact ? 26 : 34)
+            .background(
+                RoundedRectangle(cornerRadius: 20)
+                    .fill(accent ? AnyShapeStyle(KTV.accent) : AnyShapeStyle(Color.white.opacity(0.06)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 20)
+                    .stroke(Color.white.opacity(accent ? 0.0 : 0.08), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -205,6 +305,25 @@ struct ListenRootView: View {
                     .foregroundColor(KTV.dim)
             }
             Spacer()
+            // 换楼入口：从 2 号楼（听歌）回 1 号楼（K歌）
+            Button {
+                // 这边先停（listenMode 的 didSet 负责），再按开关在 K 歌那边起播
+                store.listenMode = false
+                store.autoPlayOnEntering()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "music.mic")
+                        .font(.system(size: 11))
+                    Text("去 K 歌")
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundColor(.white.opacity(0.72))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color.white.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -589,17 +708,11 @@ struct ListenLibraryTab: View {
         guard !k.isEmpty else { return }
 
         // 当天已有结果就直接给，不再发请求；下拉刷新 / 刷新键走 force 重新取
+        // 注意：只听歌自己的缓存，绝不去读 K 歌那边的当天搜索缓存
         if !force, let mem = ListenListCache.shared.today(k) {
             songs = mem
             loading = false
             errorText = ""
-            return
-        }
-        if !force, let cached = SearchCache.shared.today(k) {
-            songs = cached
-            loading = false
-            errorText = ""
-            ListenListCache.shared.save(k, cached)
             return
         }
 
@@ -607,8 +720,7 @@ struct ListenLibraryTab: View {
         errorText = ""
         Task { @MainActor in
             do {
-                let list = try await BiliService.shared.search(keyword: k, page: 1)
-                SearchCache.shared.save(list, for: k)
+                let list = try await ListenSource.shared.search(keyword: k, page: 1)
                 ListenListCache.shared.save(k, list)
                 self.songs = list
                 self.loading = false

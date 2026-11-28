@@ -81,6 +81,11 @@ struct RootView: View {
                 SideNav(tab: $tab,
                         compact: compact,
                         onSettings: { showSettings = true },
+                        onGotoListen: {
+                            // 换楼：这边先停（listenMode 的 didSet 负责），再按开关在那边起播
+                            store.listenMode = true
+                            ListenStore.shared.autoPlayOnEntering()
+                        },
                         onClearQueue: { store.clearPending() }) { newTab in
                     // 换页签就退场：结果页关掉、搜索框清空，别把上一页的关键词带过去
                     showingResults = false
@@ -405,6 +410,8 @@ private struct SideNav: View {
     @Binding var tab: Tab
     let compact: Bool
     var onSettings: () -> Void
+    /// 去 2 号楼（听歌）：这是板块顶部的换楼入口
+    var onGotoListen: () -> Void
     var onClearQueue: () -> Void
     var onSelect: (Tab) -> Void
 
@@ -444,6 +451,8 @@ private struct SideNav: View {
                             .foregroundColor(.white.opacity(0.3))
                         settingsButton(width: 66, height: 24)
                             .padding(.top, 2)
+                        listenSwitchButton(width: 66, height: 24)
+                            .padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
@@ -528,6 +537,7 @@ private struct SideNav: View {
                     .lineLimit(1)
             }
             settingsButton(width: 42, height: tight ? 36 : 46)
+            listenSwitchButton(width: 42, height: tight ? 36 : 46)
 
             VStack(spacing: tight ? 4 : 6) {
                 ForEach(Tab.allCases, id: \.self) { item in
@@ -584,6 +594,37 @@ private struct SideNav: View {
                         Image(systemName: "gearshape.fill")
                             .font(.system(size: 15))
                         Text("设置")
+                            .font(.system(size: 9))
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .frame(width: width, height: height)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.06)))
+            .foregroundColor(.white.opacity(0.65))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 换楼入口：从 1 号楼（K歌）去 2 号楼（听歌）
+    private func listenSwitchButton(width: CGFloat, height: CGFloat) -> some View {
+        Button {
+            onGotoListen()
+        } label: {
+            Group {
+                if height < 30 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "headphones")
+                            .font(.system(size: 11))
+                        Text("去听歌")
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                } else {
+                    VStack(spacing: 2) {
+                        Image(systemName: "headphones")
+                            .font(.system(size: 15))
+                        Text("去听歌")
                             .font(.system(size: 9))
                             .lineLimit(1)
                     }

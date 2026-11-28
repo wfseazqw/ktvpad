@@ -62,9 +62,23 @@ final class ListenStore: ObservableObject {
         return queue[index]
     }
 
+    /// 进了听歌（2 号楼）之后：按设置里的「自动播放」开关决定要不要接着放
+    func autoPlayOnEntering() {
+        guard UserDefaults.standard.bool(forKey: "autoPlayOnLaunch") else { return }
+        if let song = current {
+            // 刚才在另一栋楼，这边被我停过：接着放这首
+            play(song, in: queue)
+            return
+        }
+        guard let last = recent.first else { return }
+        play(last, in: recent)
+    }
+
     init() {
-        recent = ListenStore.loadRecent()
-        favorites = ListenStore.loadFavorites()
+        // 2 号楼只留自己的歌：早期版本存下来的 B 站条目（几十上百分的长音频）/ 伴奏一律清掉，
+        // 免得从“最近播放”“我的收藏”又混回 1 号楼的歌源
+        recent = ListenStore.loadRecent().filter { ListenSource.shared.isMine($0.bvid) }
+        favorites = ListenStore.loadFavorites().filter { ListenSource.shared.isMine($0.bvid) }
         if let v = UserDefaults.standard.object(forKey: modeKey) as? Int,
            let m = ListenPlayMode(rawValue: v) {
             playMode = m
@@ -212,14 +226,26 @@ final class ListenStore: ObservableObject {
 
         Task { @MainActor in
             do {
-                let info = try await BiliService.shared.audioTrack(for: song.bvid)
-                guard self.playToken == token else { return }
-                self.player.load(url: info.url, referer: info.referer)
-                self.player.play()
-                self.isPlaying = true
-                self.loading = false
-                self.status = ""
-                KTVLog.add("listen: 直连播放 \(song.bvid)")
+                if ListenSource.shared.isMine(song.bvid) {
+                    // 2 号楼的歌：自己的源取直链，不看 B 站那一套
+                    let url = try await ListenSource.shared.streamURL(for: song)
+                    guard self.playToken == token else { return }
+                    self.player.load(url: url, referer: "")
+                    self.player.play()
+                    self.isPlaying = true
+                    self.loading = false
+                    self.status = ""
+                    KTVLog.add("listen: 听歌源直连播放 \(song.bvid)")
+                } else {
+                    let info = try await BiliService.shared.audioTrack(for: song.bvid)
+                    guard self.playToken == token else { return }
+                    self.player.load(url: info.url, referer: info.referer)
+                    self.player.play()
+                    self.isPlaying = true
+                    self.loading = false
+                    self.status = ""
+                    KTVLog.add("listen: 直连播放 \(song.bvid)")
+                }
             } catch {
                 guard self.playToken == token else { return }
                 self.loading = false
@@ -231,8 +257,16 @@ final class ListenStore: ObservableObject {
     }
 
     /// 直连那条 DASH 音频放不动时，退一步：把音轨下到本地再播
+    /// （这是 B 站那套的兜底；2 号楼自己的歌没有这条退路，取不到就直接报错）
     private func handlePlaybackFailure(_ msg: String) {
         guard let song = current, !fallbackTried else {
+            loading = false
+            isPlaying = false
+            status = msg
+            return
+        }
+        if ListenSource.shared.isMine(song.bvid) {
+            fallbackTried = true
             loading = false
             isPlaying = false
             status = msg

@@ -45,9 +45,13 @@ final class ListenPlayer {
         statusObs?.invalidate()
     }
 
-    /// 直连播：把 Referer / UA 塞进 asset，跟 K 歌那边同一套玩法
+    /// 直连播：需要 Referer 的源（B 站）把 Referer / UA 塞进 asset；
+    /// 2 号楼自己的歌源不需要 Referer，referer 传空就不带这个头
     func load(url: URL, referer: String) {
-        let headers = ["Referer": referer, "User-Agent": BiliService.userAgent]
+        var headers = ["User-Agent": referer.isEmpty ? ListenSource.userAgent : BiliService.userAgent]
+        if !referer.isEmpty {
+            headers["Referer"] = referer
+        }
         let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         install(AVPlayerItem(asset: asset))
     }

@@ -136,6 +136,12 @@ struct SettingsView: View {
             row("当前模式", detail: "点一下立刻换一套界面；切过去时另一边正在放的歌会先停下") {
                 radios(["K 歌", "听歌"], selected: store.listenMode ? 1 : 0) { i in
                     store.listenMode = (i == 1)
+                    // 换楼同理：按「自动播放」开关决定要不要在那边起播
+                    if store.listenMode {
+                        ListenStore.shared.autoPlayOnEntering()
+                    } else {
+                        store.autoPlayOnEntering()
+                    }
                 }
             }
 
@@ -163,7 +169,7 @@ struct SettingsView: View {
                 radios(["伴奏", "原唱", "不限"], selected: store.defaultSourceType) { store.defaultSourceType = $0 }
             }
 
-            row("打开 App 自动播放", detail: "开着：进来就从已点列表第一首接着唱") {
+            row("进入板块自动播放", detail: "开着：进 K 歌就接着唱已点列表那首，进听歌就接着放上一次那首；关着：进去先停着，等你自己点") {
                 Toggle("", isOn: $store.autoPlayOnLaunch)
                     .labelsHidden()
                     .toggleStyle(SwitchToggleStyle(tint: KTV.accentFlat))
