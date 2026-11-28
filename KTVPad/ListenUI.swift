@@ -391,14 +391,25 @@ struct ListenRootView: View {
                         Button { openList(card.keyword) } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 ZStack(alignment: .bottomLeading) {
-                                    LinearGradient(colors: card.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    Image(card.image)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: compact ? 132 : 168, height: compact ? 92 : 116)
+                                        .clipped()
+                                    // 左下角压深一点，字才看得清
+                                    LinearGradient(colors: [Color.black.opacity(0.6),
+                                                            Color.black.opacity(0.06)],
+                                                   startPoint: .bottomLeading,
+                                                   endPoint: .topTrailing)
                                     Text(card.mark)
                                         .font(.system(size: 26, weight: .heavy))
-                                        .foregroundColor(.white.opacity(0.9))
+                                        .foregroundColor(.white)
+                                        .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
                                         .padding(12)
                                 }
                                 .frame(width: compact ? 132 : 168, height: compact ? 92 : 116)
-                                .cornerRadius(12)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 3)
 
                                 Text(card.title)
                                     .font(.system(size: 12, weight: .medium))
@@ -772,6 +783,9 @@ struct ListenMineTab: View {
 
     /// 最近播放的排序方式：0 最近听的、1 按歌名、2 按歌手
     @State private var recentSort = 0
+    /// 收藏 / 最近播放默认展开，点一下收起
+    @State private var favoritesOpen = true
+    @State private var recentOpen = true
     /// 点了哪一首，等用户选下一步
     @State private var pending: Song?
 
@@ -901,24 +915,47 @@ struct ListenMineTab: View {
 
     private var favoritesBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("我的收藏")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(.white)
-            if listen.favorites.isEmpty {
-                Text("还没有收藏。播放页右上角点爱心就能收藏。")
-                    .font(.system(size: 11))
+            HStack(spacing: 8) {
+                Text("我的收藏")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                Text("\(listen.favorites.count) 首")
+                    .font(.system(size: 10))
                     .foregroundColor(KTV.dim)
-                    .padding(.vertical, 8)
-            } else {
-                VStack(spacing: 6) {
-                    ForEach(listen.favorites) { song in
-                        ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
-                            pending = song
+                Spacer()
+                collapseButton(favoritesOpen) {
+                    withAnimation(.easeOut(duration: 0.18)) { favoritesOpen.toggle() }
+                }
+            }
+            if favoritesOpen {
+                if listen.favorites.isEmpty {
+                    Text("还没有收藏。播放页右上角点爱心就能收藏。")
+                        .font(.system(size: 11))
+                        .foregroundColor(KTV.dim)
+                        .padding(.vertical, 8)
+                } else {
+                    VStack(spacing: 6) {
+                        ForEach(listen.favorites) { song in
+                            ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
+                                pending = song
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    /// 收起 / 展开那个小箭头
+    private func collapseButton(_ open: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: open ? "chevron.up" : "chevron.down")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.white.opacity(0.6))
+                .frame(width: 30, height: 24)
+                .background(Capsule().fill(Color.white.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
     }
 
     /// 最近播放按哪种方式排
@@ -975,19 +1012,25 @@ struct ListenMineTab: View {
                     .background(Capsule().fill(KTV.accent))
                 }
                 .buttonStyle(.plain)
+
+                collapseButton(recentOpen) {
+                    withAnimation(.easeOut(duration: 0.18)) { recentOpen.toggle() }
+                }
             }
             .opacity(listen.recent.isEmpty ? 0.4 : 1)
 
-            if listen.recent.isEmpty {
-                Text("还没听过歌。回首页搜一首。")
-                    .font(.system(size: 11))
-                    .foregroundColor(KTV.dim)
-                    .padding(.vertical, 8)
-            } else {
-                VStack(spacing: 6) {
-                    ForEach(sortedRecent) { song in
-                        ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
-                            pending = song
+            if recentOpen {
+                if listen.recent.isEmpty {
+                    Text("还没听过歌。回首页搜一首。")
+                        .font(.system(size: 11))
+                        .foregroundColor(KTV.dim)
+                        .padding(.vertical, 8)
+                } else {
+                    VStack(spacing: 6) {
+                        ForEach(sortedRecent) { song in
+                            ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
+                                pending = song
+                            }
                         }
                     }
                 }
@@ -1083,13 +1126,6 @@ struct ListenNowPlaying: View {
                     info(song)
                     progressBar
                     controls
-                    Text("纯音频播放 · 不拉视频流")
-                        .font(.system(size: 10))
-                        .foregroundColor(.white.opacity(0.35))
-                    Text("界面 top \(Int(insets.top)) 底 \(Int(insets.bottom)) 屏 \(Int(UIScreen.main.bounds.width))×\(Int(UIScreen.main.bounds.height))")
-                        .font(.system(size: 9))
-                        .foregroundColor(.white.opacity(0.22))
-                        .padding(.top, 3)
                         .padding(.bottom, max(listenBottomPad(insets), 14))
                 } else {
                     VStack(spacing: 10) {
@@ -1902,20 +1938,27 @@ struct ListenCardData: Identifiable {
     let keyword: String
     let mark: String
     let colors: [Color]
+    var image: String = ""
 
     static let all: [ListenCardData] = [
         ListenCardData(title: "热歌推荐", sub: "当下最热的那批", keyword: "热歌", mark: "热",
-                       colors: [Color(red: 1.0, green: 0.45, blue: 0.35), Color(red: 0.9, green: 0.2, blue: 0.45)]),
+                       colors: [Color(red: 1.0, green: 0.45, blue: 0.35), Color(red: 0.9, green: 0.2, blue: 0.45)],
+                       image: "listen_hot"),
         ListenCardData(title: "华语金曲", sub: "一张嘴就会唱", keyword: "华语", mark: "华",
-                       colors: [Color(red: 0.35, green: 0.5, blue: 1.0), Color(red: 0.2, green: 0.25, blue: 0.7)]),
+                       colors: [Color(red: 0.35, green: 0.5, blue: 1.0), Color(red: 0.2, green: 0.25, blue: 0.7)],
+                       image: "listen_mandarin"),
         ListenCardData(title: "经典老歌", sub: "时间留下的声音", keyword: "经典老歌", mark: "典",
-                       colors: [Color(red: 0.55, green: 0.35, blue: 0.9), Color(red: 0.3, green: 0.2, blue: 0.6)]),
+                       colors: [Color(red: 0.55, green: 0.35, blue: 0.9), Color(red: 0.3, green: 0.2, blue: 0.6)],
+                       image: "listen_classic"),
         ListenCardData(title: "DJ 舞曲", sub: "越听越上头", keyword: "DJ", mark: "DJ",
-                       colors: [Color(red: 0.2, green: 0.75, blue: 0.65), Color(red: 0.1, green: 0.4, blue: 0.5)]),
+                       colors: [Color(red: 0.2, green: 0.75, blue: 0.65), Color(red: 0.1, green: 0.4, blue: 0.5)],
+                       image: "listen_dance"),
         ListenCardData(title: "情歌", sub: "适合一个人听", keyword: "情歌", mark: "情",
-                       colors: [Color(red: 0.95, green: 0.35, blue: 0.6), Color(red: 0.55, green: 0.2, blue: 0.5)]),
+                       colors: [Color(red: 0.95, green: 0.35, blue: 0.6), Color(red: 0.55, green: 0.2, blue: 0.5)],
+                       image: "listen_love"),
         ListenCardData(title: "影视金曲", sub: "片头一起就想起剧情", keyword: "影视金曲", mark: "影",
-                       colors: [Color(red: 0.9, green: 0.6, blue: 0.2), Color(red: 0.6, green: 0.3, blue: 0.1)])
+                       colors: [Color(red: 0.9, green: 0.6, blue: 0.2), Color(red: 0.6, green: 0.3, blue: 0.1)],
+                       image: "listen_film")
     ]
 
     static let rank: [ListenCardData] = [
