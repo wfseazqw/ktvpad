@@ -43,17 +43,20 @@ jobs:
       - name: Package ipa
         run: |
           set -euo pipefail
-          APP="build/Build/Products/Release-iphoneos/KTVPad.app"
-          ls -la "$APP"
+          # 产品名现在是 随心K（.app 目录名带中文），这里按产物目录里唯一的 .app 取，别写死
+          APP_DIR=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
+          APP_NAME=$(basename "$APP_DIR")
+          ls -la "$APP_DIR"
           rm -rf Payload && mkdir Payload
-          cp -R "$APP" Payload/
-          ldid -S Payload/KTVPad.app/KTVPad
-          codesign -dv Payload/KTVPad.app 2>&1 | head -5 || true
-          zip -qry KTVPad.ipa Payload
-          ls -lh KTVPad.ipa
+          cp -R "$APP_DIR" Payload/
+          EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "Payload/$APP_NAME/Info.plist")
+          ldid -S "Payload/$APP_NAME/$EXEC"
+          codesign -dv "Payload/$APP_NAME" 2>&1 | head -5 || true
+          zip -qry 随心K.ipa Payload
+          ls -lh 随心K.ipa
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
           name: ipa
-          path: KTVPad.ipa
+          path: 随心K.ipa

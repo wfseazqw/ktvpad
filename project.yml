@@ -29,14 +29,18 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wfseazqw.ktvpad
-        PRODUCT_NAME: KTVPad
+        PRODUCT_NAME: 随心K
+        # 工程/模块名保持 ASCII：场景代理类名是 $(PRODUCT_MODULE_NAME).KTVSceneDelegate，
+        # 可执行文件名也跟着保持 KTVPad，免得签名链和脚本吃到中文路径
+        PRODUCT_MODULE_NAME: KTVPad
+        EXECUTABLE_NAME: KTVPad
     info:
       path: Support/Info.plist
       properties:
         CFBundleDisplayName: 随心K
-        CFBundleName: KTVPad
-        CFBundleShortVersionString: "1.12.31"
-        CFBundleVersion: "84"
+        CFBundleName: 随心K
+        CFBundleShortVersionString: "1.12.32"
+        CFBundleVersion: "85"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIViewControllerBasedStatusBarAppearance: false

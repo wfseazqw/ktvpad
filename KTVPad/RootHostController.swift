@@ -73,9 +73,19 @@ final class KTVRootController: UIViewController {
     private let host = UIHostingController(rootView: AnyView(EmptyView()))
     private var observers: [NSObjectProtocol] = []
 
+    /// 方向白名单跟着当前模式走：听歌只竖屏，K 歌横竖屏都行
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        KTVOrientation.mask
+    }
+
+    override var shouldAutorotate: Bool { true }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+
+        // 启动先停在入口页选模式，这时先不锁方向；选定之后 listenMode 的 didSet 会设锁
+        KTVOrientation.portraitOnly = false
 
         host.view.backgroundColor = .clear
         host.view.autoresizingMask = []

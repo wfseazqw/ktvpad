@@ -59,6 +59,9 @@ final class QueueStore: ObservableObject {
             } else {
                 ListenStore.shared.stop()
             }
+            // 听歌模式锁竖屏；正横着切过去的话顺手把界面转回竖屏
+            KTVOrientation.portraitOnly = listenMode
+            KTVOrientation.refresh(forcePortrait: listenMode)
         }
     }
 

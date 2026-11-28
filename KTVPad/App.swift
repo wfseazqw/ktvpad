@@ -27,4 +27,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         try? session.setActive(true)
         return true
     }
+
+    /// 听歌模式锁竖屏，K 歌模式横竖屏随便转（判据在 KTVOrientation）
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        KTVOrientation.mask
+    }
 }
