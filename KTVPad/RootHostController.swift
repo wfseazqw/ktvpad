@@ -262,23 +262,11 @@ final class KTVRootController: UIViewController {
                 diffs += 1
                 KTVLog.add("ANIM \(tag) d\(depth) \(cls) n=\(keys.count) keys=\(keys.prefix(4).joined(separator: ","))")
             }
-            // 渲染值：真正被合成的那个数（模型层归零时，这里要是偏的，就是它）
-            if let pres = layer.presentation(), diffs < 25 {
-                let pb = pres.bounds
-                let pp = pres.position
-                let pt = pres.transform
-                let dx = abs(pp.x - p.x)
-                let dy = abs(pp.y - p.y)
-                let dbo = abs(pb.origin.y - b.origin.y)
-                let dt = abs(pt.m42 - t.m42)
-                if dx > 0.5 || dy > 0.5 || dbo > 0.5 || dt > 0.5 {
-                    diffs += 1
-                    KTVLog.add(String(format: "PDIFF %@ d%d %@ model pos=(%.1f,%.1f) bo=(%.1f,%.1f) t=(%.1f,%.1f) | pres pos=(%.1f,%.1f) bo=(%.1f,%.1f) t=(%.1f,%.1f)",
-                                      tag, depth, cls,
-                                      p.x, p.y, b.origin.x, b.origin.y, t.m41, t.m42,
-                                      pp.x, pp.y, pb.origin.x, pb.origin.y, pt.m41, pt.m42))
-                }
-            }
+            // 1.12.46：这里原来会读 layer.presentation()（真正被合成的渲染值）做差分日志。
+            // 转屏时图层上正跑着位置/变形动画，presentation() 内部要对动画的起止值做插值，
+            // 而这类值是 NSValue（CATransform3D / CGRect），内部去调 doubleValue 就抛
+            // -[NSConcreteValue doubleValue]: unrecognized selector，直接把 App abort 掉。
+            // 那个“模型值归零、画面却偏着”的问题早修完了，这段差分日志没有必要再留，整段删掉。
             layer.sublayers?.forEach { walk($0, depth + 1) }
         }
         let rootLayer = view.window?.layer ?? view.layer
@@ -286,7 +274,10 @@ final class KTVRootController: UIViewController {
     }
 }
 
-/// 诊断开关：只在排这个键盘位移问题时打开，定死原因后关掉
+/// 诊断开关：只在排这个键盘位移问题时打开，定死原因后关掉。
+/// 1.12.46：默认关闭。它原来写死 true，那套采样（logState / probeTree / sampleStatic / 触摸打印）
+/// 会在每次启动和每次转屏后连跑 6 秒，其中一个动作就是上面的 presentation()，正是崩溃的来源。
+/// 需要再排查位移问题时，把这里临时改回 true。
 enum KTVDiag {
-    static let on = true
+    static let on = false
 }

@@ -276,6 +276,25 @@ struct SettingsView: View {
                 .font(.system(size: 11))
                 .foregroundColor(KTV.dim)
                 .padding(.top, 6)
+            // 1.12.46：扫码联系作者。图打包在 Assets 里（author_qr），黑底上套一层白底才扫得出来
+            VStack(spacing: 10) {
+                Text("扫码联系作者")
+                    .font(.system(size: 13))
+                    .foregroundColor(.white.opacity(0.85))
+                Image("author_qr")
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 160, height: 160)
+                    .padding(10)
+                    .background(Color.white)
+                    .cornerRadius(10)
+                Text("微信扫码，问题直接说")
+                    .font(.system(size: 11))
+                    .foregroundColor(KTV.dim)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 14)
         }
         .padding(.top, 16)
     }

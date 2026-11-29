@@ -596,6 +596,17 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
     private weak var tapHook: UITapGestureRecognizer?
     private var dragStart: CGFloat = 0
 
+    /// 1.12.46：方向锁。
+    /// 这条拖拽是挂在窗口上的，且跟外层竖向 ScrollView 的手势同时识别，
+    /// 结果横着滑横幅时，外层列表也跟着上下跑。这里在手指位移到 6pt 时先定死这一下的方向：
+    /// 横向占优 → 只翻页，并把外层竖滚临时停掉（顺手把它这一下已经滚掉的距离还原）；
+    /// 竖向占优 → 这一下完全不管翻页，全交给外层去滚。手指抬起后恢复外层。
+    private enum DragAxis { case undecided, horizontal, vertical }
+    private var dragAxis: DragAxis = .undecided
+    private weak var lockedScroll: UIScrollView?
+    private var lockedOffsetY: CGFloat = 0
+    private var dragLocation: CGPoint = .zero
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         onHit?(point)
         return super.hitTest(point, with: event)
@@ -628,6 +639,34 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
         if let g = tapHook { g.view?.removeGestureRecognizer(g) }
     }
 
+    /// 从手指落点往上找工作区的那一个竖向 UIScrollView（外层列表），用来在这一下横滑时把它按住
+    private func outerVerticalScroll(from point: CGPoint) -> UIScrollView? {
+        guard let win = window else { return nil }
+        var v = win.hitTest(point, with: nil)
+        while let cur = v {
+            if let sv = cur as? UIScrollView, sv !== self,
+               sv.contentSize.height > sv.bounds.height + 1,
+               sv.contentSize.width <= sv.bounds.width + 1 {
+                return sv
+            }
+            v = cur.superview
+        }
+        return nil
+    }
+
+    private func lockOuterScroll(at point: CGPoint) {
+        guard lockedScroll == nil, let sv = outerVerticalScroll(from: point) else { return }
+        lockedScroll = sv
+        lockedOffsetY = sv.contentOffset.y
+        sv.isScrollEnabled = false
+        sv.setContentOffset(CGPoint(x: sv.contentOffset.x, y: lockedOffsetY), animated: false)
+    }
+
+    private func unlockOuterScroll() {
+        lockedScroll?.isScrollEnabled = true
+        lockedScroll = nil
+    }
+
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard isUserInteractionEnabled, !isHidden, alpha > 0.01, let win = window else { return false }
         let p = touch.location(in: nil)
@@ -653,16 +692,44 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
     @objc private func handlePan(_ g: UIPanGestureRecognizer) {
         switch g.state {
         case .began:
-            manualDragging = true
+            dragAxis = .undecided
             dragStart = contentOffset.x
-            onDragBegin?(g.location(in: nil), dragStart)
+            dragLocation = g.location(in: nil)
+            manualDragging = false
+            onDragBegin?(dragLocation, dragStart)
         case .changed:
+            let tr = g.translation(in: nil)
+            if dragAxis == .undecided {
+                let dx = abs(tr.x), dy = abs(tr.y)
+                if max(dx, dy) >= 6 {
+                    if dx > dy {
+                        dragAxis = .horizontal
+                        manualDragging = true
+                        lockOuterScroll(at: dragLocation)
+                    } else {
+                        dragAxis = .vertical
+                        manualDragging = false
+                    }
+                }
+            }
+            guard dragAxis == .horizontal else { return }
+            // 外面那层万一被 SwiftUI 又打开了滚动，这里每帧再按一次，保证这一下竖着不动
+            if let sv = lockedScroll, abs(sv.contentOffset.y - lockedOffsetY) > 0.5 {
+                sv.setContentOffset(CGPoint(x: sv.contentOffset.x, y: lockedOffsetY), animated: false)
+            }
             let over: CGFloat = 34
-            var x = dragStart - g.translation(in: nil).x
+            var x = dragStart - tr.x
             x = max(-over, min(maxOffset + over, x))
             contentOffset = CGPoint(x: x, y: 0)
         case .ended, .cancelled:
-            snapTo(velocity: g.velocity(in: nil).x)
+            let wasHorizontal = dragAxis == .horizontal
+            dragAxis = .undecided
+            unlockOuterScroll()
+            if wasHorizontal {
+                snapTo(velocity: g.velocity(in: nil).x)
+            } else {
+                manualDragging = false
+            }
         default:
             break
         }
