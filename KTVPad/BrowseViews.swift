@@ -491,18 +491,6 @@ struct RecommendView: View {
                             index: $bannerIndex,
                             onSelect: { onRun($0.keyword) })
                     .frame(width: vw, height: cardHeight)
-                    .overlay(alignment: .topLeading) {
-                        // 1.12.48：临时测量条，量完就删
-                        if KTVProbe.showInfo {
-                            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                                Text(KTVProbe.pagerInfo)
-                                    .font(.system(size: 9))
-                                    .foregroundColor(.yellow)
-                                    .padding(3)
-                                    .background(Color.black.opacity(0.6))
-                            }
-                        }
-                    }
                     .overlay(alignment: .leading) {
                         if !compact { arrow(-1) }
                     }
@@ -658,25 +646,9 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
         }
 
         // 只有“卡片正中的触摸没落在自己身上”时才去找挡路的绘制层，正常的地方一动不动
-        var cleared = 0
         if let h = centerHit(), h !== self, !h.isDescendant(of: self), !isDescendant(of: h) {
-            cleared = unmaskOverlays(mine: r)
+            unmaskOverlays(mine: r)
         }
-
-        guard KTVProbe.showInfo else { return }
-        var hitName = "-"
-        if let h = centerHit() {
-            let hr = h.convert(h.bounds, to: nil)
-            hitName = String(format: "%@(%.0f,%.0f,%.0f,%.0f) sup=%@ anc=%d gs=%d",
-                             String(String(describing: type(of: h)).prefix(20)),
-                             hr.origin.x, hr.origin.y, hr.width, hr.height,
-                             String(String(describing: type(of: h.superview ?? h)).prefix(20)),
-                             isDescendant(of: h) ? 1 : 0,
-                             h.gestureRecognizers?.count ?? 0)
-        }
-        KTVProbe.pagerInfo = String(format: "self %.0f×%.0f rect(%.0f,%.0f,%.0f,%.0f) hit=%@ mask=%d",
-                                    bounds.width, bounds.height,
-                                    r.origin.x, r.origin.y, r.width, r.height, hitName, cleared)
     }
 
     override func didMoveToWindow() {
@@ -790,13 +762,19 @@ private struct BannerPager: UIViewRepresentable {
 
         /// 1.12.48：方向闸门。
         /// 横幅的横向滚动和外层列表的竖向滚动被系统允许同时识别，手指略斜就两边都动。
-        /// 拖动期间每帧读一次手指位移，6pt 时定死这一下的方向：横向占优就把外层的竖向钉住，
-        /// 竖向占优就把横幅的横向钉住，抬手恢复。
+        /// 拖动期间每帧读一次手指位移，定死这一下的方向：横向占优就把外层的竖向钉住，竖向占优就把横幅的横向钉住。
+        ///
+        /// 1.12.52：三处收口。
+        /// ① 阈值 6pt → 3pt，方向更早锁死；
+        /// ② 判为横向时把外层列表的滚动整条关掉（它的惯性和回弹才是钉位之后还会上下跑的原因），抬手恢复；
+        /// ③ 退闸时机改成“两边的 pan 都不在拖动中”，原来横幅的 pan 一被取消闸门就提前收工，剩下的拖动没人管。
         private var axisTicker: CADisplayLink?
         private var axis: Int = 0            // 0 未定 / 1 横向 / 2 竖向
         private weak var outerScroll: UIScrollView?
         private var outerAnchorY: CGFloat = 0
         private var innerAnchorX: CGFloat = 0
+        /// 外层滚动开关是不是被我们关过（只恢复自己关的那一次）
+        private var outerSwitchedOff = false
 
         /// 从横幅往父视图链上找外层的竖向滚动视图（不再用窗口 hitTest，那条链在 iPad 上不可靠）
         private func findOuterScroll(_ sv: UIScrollView) -> UIScrollView? {
@@ -817,6 +795,9 @@ private struct BannerPager: UIViewRepresentable {
             innerAnchorX = sv.contentOffset.x
             outerScroll = findOuterScroll(sv)
             outerAnchorY = outerScroll?.contentOffset.y ?? 0
+            // 上一次如果没恢复（比如中途视图被移除），这次先放开，别把列表永久锁死
+            if !outerSwitchedOff, let o = outerScroll, !o.isScrollEnabled { o.isScrollEnabled = true }
+            outerSwitchedOff = false
             axisTicker?.invalidate()
             let link = CADisplayLink(target: self, selector: #selector(tickAxis))
             link.add(to: .main, forMode: .common)
@@ -825,17 +806,42 @@ private struct BannerPager: UIViewRepresentable {
 
         @objc private func tickAxis() {
             guard let sv = pagerRef else { stopAxisGate(); return }
-            let tr = sv.panGestureRecognizer.translation(in: sv)
-            if axis == 0, max(abs(tr.x), abs(tr.y)) >= 6 {
-                axis = abs(tr.x) >= abs(tr.y) ? 1 : 2
+            let innerPan = sv.panGestureRecognizer
+            let outerPan = outerScroll?.panGestureRecognizer
+            let innerLive = innerPan.state == .began || innerPan.state == .changed
+            let outerLive = outerPan?.state == .began || outerPan?.state == .changed
+            // 两边都不在拖动才算这一下结束
+            if !innerLive && !outerLive { stopAxisGate(); return }
+
+            let tr = innerPan.translation(in: sv)
+            let dx = abs(tr.x), dy = abs(tr.y)
+            if axis == 0, max(dx, dy) >= 3 {
+                axis = dx >= dy ? 1 : 2
+                // 定方向的这一刻，先把放弃的那一边钉回起点
+                if axis == 1 { pinOuter(force: true) } else { pinInner(force: true) }
             }
-            if axis == 1, let o = outerScroll, abs(o.contentOffset.y - outerAnchorY) > 0.5 {
+            if axis == 1 {
+                pinOuter(force: false)
+                if let o = outerScroll, o.isScrollEnabled {
+                    o.isScrollEnabled = false
+                    outerSwitchedOff = true
+                }
+            } else if axis == 2 {
+                pinInner(force: false)
+            }
+        }
+
+        private func pinOuter(force: Bool) {
+            guard let o = outerScroll else { return }
+            if force || abs(o.contentOffset.y - outerAnchorY) > 0.5 {
                 o.setContentOffset(CGPoint(x: o.contentOffset.x, y: outerAnchorY), animated: false)
-            } else if axis == 2, abs(sv.contentOffset.x - innerAnchorX) > 0.5 {
-                sv.setContentOffset(CGPoint(x: innerAnchorX, y: sv.contentOffset.y), animated: false)
             }
-            if sv.panGestureRecognizer.state == .ended || sv.panGestureRecognizer.state == .cancelled {
-                stopAxisGate()
+        }
+
+        private func pinInner(force: Bool) {
+            guard let sv = pagerRef else { return }
+            if force || abs(sv.contentOffset.x - innerAnchorX) > 0.5 {
+                sv.setContentOffset(CGPoint(x: innerAnchorX, y: sv.contentOffset.y), animated: false)
             }
         }
 
@@ -843,6 +849,8 @@ private struct BannerPager: UIViewRepresentable {
             axisTicker?.invalidate()
             axisTicker = nil
             axis = 0
+            if outerSwitchedOff, let o = outerScroll { o.isScrollEnabled = true }
+            outerSwitchedOff = false
             outerScroll = nil
         }
 
