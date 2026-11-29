@@ -85,19 +85,19 @@ struct ModeGateView: View {
                 }
                 .opacity(entered ? 1 : 0)
                 .offset(y: entered ? 0 : 8)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.30), value: entered)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.60), value: entered)
 
                 HStack(spacing: 14) {
                     card(title: "K歌",
                          note: "伴奏 · 点歌 · 话筒",
                          icon: "music.mic",
                          accent: true,
-                         slide: -70, tilt: -3, delay: 0.12) { onPick(false) }
+                         slide: -70, tilt: -3, delay: 0.24) { onPick(false) }
                     card(title: "听歌",
                          note: "原唱 · 纯音频 · 单曲 15 分钟内",
                          icon: "headphones",
                          accent: false,
-                         slide: 70, tilt: 3, delay: 0.20) { onPick(true) }
+                         slide: 70, tilt: 3, delay: 0.40) { onPick(true) }
                 }
                 .frame(maxWidth: compact ? .infinity : 620)
 
@@ -107,7 +107,7 @@ struct ModeGateView: View {
                     .foregroundColor(.white.opacity(0.32))
                     .multilineTextAlignment(.center)
                     .opacity(entered ? 1 : 0)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.30).delay(0.45), value: entered)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.60).delay(0.90), value: entered)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 10)
@@ -163,7 +163,7 @@ struct ModeGateView: View {
         .offset(x: entered ? 0 : slide)
         .scaleEffect(entered ? 1 : 0.92)
         .rotationEffect(.degrees(entered ? 0 : tilt))
-        .animation(reduceMotion ? nil : .spring(response: 0.55, dampingFraction: 0.82).delay(delay),
+        .animation(reduceMotion ? nil : .spring(response: 1.10, dampingFraction: 0.82).delay(delay),
                    value: entered)
     }
 }
