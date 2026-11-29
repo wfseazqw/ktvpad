@@ -906,6 +906,12 @@ struct ListenLibraryTab: View {
         .background(KTVBackdrop())
         .onAppear { ensureLoaded() }
         .onChange(of: trigger) { _ in load(keyword) }
+        .onChange(of: listen.sourceVersion) { _ in
+            // 换了音源：把这份列表按新源重搜一遍
+            songs = []
+            errorText = ""
+            load(keyword, force: true)
+        }
         .overlay(alignment: .leading) {
             // 屏幕左边缘往右滑也能回上一页
             HStack(spacing: 0) {
@@ -1583,18 +1589,18 @@ struct ListenNowPlaying: View {
     }
 
     private func ensurePreviewLyrics(_ song: Song) {
-        guard let rid = ListenSource.shared.rid(of: song.bvid) else { return }
-        if rid == previewRid, !previewLines.isEmpty { return }
-        previewRid = rid
-        if let c = ListenLyric.shared.cached(rid), !c.isEmpty {
+        let key = song.bvid
+        if key == previewRid, !previewLines.isEmpty { return }
+        previewRid = key
+        if let c = ListenLyric.shared.cached(key), !c.isEmpty {
             previewLines = c
             return
         }
         previewLines = []
         Task {
-            let l = await ListenLyric.shared.load(rid)
+            let l = await ListenLyric.shared.load(song: song)
             await MainActor.run {
-                guard previewRid == rid else { return }
+                guard previewRid == key else { return }
                 previewLines = l
             }
         }
@@ -2063,13 +2069,10 @@ struct ListenLyricPanel: View {
     private func reload() {
         // 每首歌自己记一份歌词校准
         offset = storedOffsets()[song.bvid] ?? 0
-        guard let rid = ListenSource.shared.rid(of: song.bvid) else {
-            lines = []; loading = false; loadedRid = ""; idx = -1
-            return
-        }
-        if rid == loadedRid && !lines.isEmpty { return }
-        loadedRid = rid
-        if let c = ListenLyric.shared.cached(rid), !c.isEmpty {
+        let key = song.bvid
+        if key == loadedRid && !lines.isEmpty { return }
+        loadedRid = key
+        if let c = ListenLyric.shared.cached(key), !c.isEmpty {
             lines = c
             loading = false
             idx = index(at: progress)
@@ -2080,9 +2083,9 @@ struct ListenLyricPanel: View {
         idx = -1
         let at = progress
         Task {
-            let l = await ListenLyric.shared.load(rid)
+            let l = await ListenLyric.shared.load(song: song)
             await MainActor.run {
-                guard loadedRid == rid else { return }
+                guard loadedRid == key else { return }
                 lines = l
                 loading = false
                 idx = index(at: at)

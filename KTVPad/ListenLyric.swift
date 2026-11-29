@@ -8,11 +8,12 @@ struct LyricLine: Identifiable, Codable, Hashable {
     var trans: String
 }
 
-/// 听歌的歌词：走网易自己的歌词接口（跟歌源同一个域名、同一套 UA / Referer）
+/// 听歌的歌词：有现成歌词接口的源直接取（网易），没有的（酷我 / B 站）
+/// 就拿「歌名 + 歌手」去网易搜一首，用那首的歌词——总比空白强，也对得上歌。
 ///
 /// 接口回的是一段 LRC 文本，原文在 lrc.lyric，翻译在 tlyric.lyric。
 /// 解析成「时间 + 原文 + 译文」之后按时间排序；作词作曲那一类信息行直接丢掉，只留正文。
-/// 抓到的歌词落在 Caches/ktv.lyric/<网易 id>.json，同一首第二次打开不再联网。
+/// 抓到的歌词落在 Caches/ktv.lyric/<bvid 换成下划线>.json，同一首第二次打开不再联网。
 final class ListenLyric {
     static let shared = ListenLyric()
 
@@ -21,35 +22,42 @@ final class ListenLyric {
     private var inflight: [String: Task<[LyricLine], Never>] = [:]
     private let lock = NSLock()
 
+    /// bvid 里带冒号（ne: / kw:），落盘时换成下划线
+    private static func fileKey(_ bvid: String) -> String {
+        bvid.replacingOccurrences(of: ":", with: "_")
+    }
+
     /// 内存里已解析好的
-    func cached(_ rid: String) -> [LyricLine]? {
+    func cached(_ bvid: String) -> [LyricLine]? {
+        let key = ListenLyric.fileKey(bvid)
         lock.lock(); defer { lock.unlock() }
-        if let m = memory[rid] { return m }
-        if let disk = readDisk(rid), !disk.isEmpty {
-            memory[rid] = disk
+        if let m = memory[key] { return m }
+        if let disk = readDisk(key), !disk.isEmpty {
+            memory[key] = disk
             return disk
         }
         return nil
     }
 
     /// 拿歌词（同一首歌并发只会发一次请求）；拿不到返回空数组，调用方显示“没有歌词”
-    func load(_ rid: String) async -> [LyricLine] {
-        if let c = cached(rid) { return c }
+    func load(song: Song) async -> [LyricLine] {
+        let key = ListenLyric.fileKey(song.bvid)
+        if let c = cached(song.bvid) { return c }
         let task: Task<[LyricLine], Never> = {
             lock.lock()
-            if let t = inflight[rid] { lock.unlock(); return t }
+            if let t = inflight[key] { lock.unlock(); return t }
             let t = Task<[LyricLine], Never> { [weak self] in
                 guard let self = self else { return [] }
-                let out = (try? await self.fetch(rid)) ?? []
-                if !out.isEmpty { self.remember(rid, out) }
+                let out = (try? await self.fetch(song)) ?? []
+                if !out.isEmpty { self.remember(key, out) }
                 return out
             }
-            inflight[rid] = t
+            inflight[key] = t
             lock.unlock()
             return t
         }()
         let lines = await task.value
-        lock.lock(); inflight[rid] = nil; lock.unlock()
+        lock.lock(); inflight[key] = nil; lock.unlock()
         return lines
     }
 
@@ -60,7 +68,76 @@ final class ListenLyric {
 
     // MARK: - 网络
 
-    private func fetch(_ rid: String) async throws -> [LyricLine] {
+    private func fetch(_ song: Song) async throws -> [LyricLine] {
+        let rid: String
+        switch ListenSource.shared.kind(of: song.bvid) {
+        case .netease:
+            guard let id = ListenSource.shared.rid(of: song.bvid) else { return [] }
+            rid = id
+        case .kuwo:
+            // 酷我没有现成的歌词接口：拿歌名 + 歌手去网易搜一首，用那首的歌词
+            guard let id = try await neteaseID(title: song.title, artist: song.author) else { return [] }
+            rid = id
+        case .bili:
+            // B 站的 author 是 UP 主不是歌手，带上去反而搜不准，只用歌名
+            guard let id = try await neteaseID(title: song.title, artist: "") else { return [] }
+            rid = id
+        }
+        return try await neteaseLyric(rid)
+    }
+
+    /// 按「歌名 歌手」在网易找最像的那一首
+    private func neteaseID(title: String, artist: String) async throws -> String? {
+        let q = (artist.isEmpty ? title : title + " " + artist)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty,
+              var comp = URLComponents(string: "https://music.163.com/api/cloudsearch/pc") else { return nil }
+        comp.queryItems = [
+            URLQueryItem(name: "s", value: q),
+            URLQueryItem(name: "type", value: "1"),
+            URLQueryItem(name: "limit", value: "8"),
+            URLQueryItem(name: "offset", value: "0")
+        ]
+        guard let url = comp.url else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 15
+        req.setValue(ListenSource.userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(ListenSource.referer, forHTTPHeaderField: "Referer")
+        let (data, _) = try await URLSession.shared.data(for: req)
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let result = obj["result"] as? [String: Any],
+              let items = result["songs"] as? [[String: Any]] else { return nil }
+
+        // 先找名字能对上的；都对不上就取第一条（歌名+歌手搜出来的第一条一般就是它）
+        let norm = ListenLyric.normalizeTitle(title)
+        for it in items {
+            let name = ListenLyric.normalizeTitle((it["name"] as? String) ?? "")
+            if name == norm, let id = it["id"] as? NSNumber, id.intValue > 0 {
+                return String(id.intValue)
+            }
+        }
+        for it in items {
+            let name = ListenLyric.normalizeTitle((it["name"] as? String) ?? "")
+            if !norm.isEmpty, name.contains(norm) || norm.contains(name),
+               let id = it["id"] as? NSNumber, id.intValue > 0 {
+                return String(id.intValue)
+            }
+        }
+        if let id = items.first?["id"] as? NSNumber, id.intValue > 0 { return String(id.intValue) }
+        return nil
+    }
+
+    /// 去掉现场版标记、标点和空格，只留能比对的字
+    private static func normalizeTitle(_ raw: String) -> String {
+        var t = raw.lowercased()
+        for k in ["（live）", "(live)", "（live版）", "(live版)", " live", "（官方版）", "（伴奏）"] {
+            t = t.replacingOccurrences(of: k, with: "")
+        }
+        let drop = CharacterSet(charactersIn: " ()（）[]【】·.,，、!！?？~-—《》<>\"'").union(.whitespaces)
+        return String(t.unicodeScalars.filter { !drop.contains($0) })
+    }
+
+    private func neteaseLyric(_ rid: String) async throws -> [LyricLine] {
         guard var comp = URLComponents(string: "https://music.163.com/api/song/lyric") else { return [] }
         comp.queryItems = [
             URLQueryItem(name: "os", value: "pc"),
@@ -181,3 +258,4 @@ final class ListenLyric {
         try? data.write(to: f, options: .atomic)
     }
 }
+

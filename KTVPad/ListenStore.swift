@@ -49,6 +49,8 @@ final class ListenStore: ObservableObject {
     @Published var playMode: ListenPlayMode = .repeatAll {
         didSet { UserDefaults.standard.set(playMode.rawValue, forKey: modeKey) }
     }
+    /// 换一次音源加一，界面靠它把旧源的结果（列表、卡片）重新拉一遍
+    @Published var sourceVersion: Int = 0
 
     private let player = ListenPlayer()
     private let recentKey = "ktv.listen.recent"
@@ -325,6 +327,23 @@ final class ListenStore: ObservableObject {
         loading = false
     }
 
+    /// 设置里换了音源：当场停声、清空队列 / 进度，旧源的歌一首都不带过来，
+    /// “最近播放”“我的收藏”按新源重新筛一遍（只有新源的歌会留下）
+    func sourceChanged() {
+        stop()
+        queue = []
+        index = -1
+        progress = 0
+        duration = 0
+        positions = [:]
+        flushPositions()
+        recent = ListenStore.loadRecent().filter { ListenSource.shared.isMine($0.bvid) }
+        favorites = ListenStore.loadFavorites().filter { ListenSource.shared.isMine($0.bvid) }
+        status = "已切到\(ListenSource.current.title)，播放列表清空了"
+        sourceVersion += 1
+        KTVLog.add("listen: 切换音源 \(ListenSource.current.title)")
+    }
+
     /// 切去 K 歌模式时调：只停声，不动已经载入的音频。
     /// 切回来点播放就能从停下的地方接着放，不用重新取流。
     func suspend() {
@@ -353,20 +372,9 @@ final class ListenStore: ObservableObject {
         KTVLog.add("listen: 取音频 \(song.bvid)")
 
         Task { @MainActor in
+            let kind = ListenSource.shared.kind(of: song.bvid)
             do {
-                if ListenSource.shared.isMine(song.bvid) {
-                    // 2 号楼的歌：自己的源取直链，不看 B 站那一套
-                    let url = try await ListenSource.shared.streamURL(for: song)
-                    guard self.playToken == token else { return }
-                    self.player.load(url: url, referer: ListenSource.referer, userAgent: ListenSource.userAgent)
-                    self.player.play()
-                    self.isPlaying = true
-                    self.loading = false
-                    self.status = ""
-                    self.skipGuard = 0
-                    self.seekAfterLoad(startAt)
-                    KTVLog.add("listen: 听歌源直连播放 \(song.bvid)")
-                } else {
+                if kind == .bili {
                     let info = try await BiliService.shared.audioTrack(for: song.bvid)
                     guard self.playToken == token else { return }
                     self.player.load(url: info.url, referer: info.referer)
@@ -376,6 +384,20 @@ final class ListenStore: ObservableObject {
                     self.status = ""
                     self.seekAfterLoad(startAt)
                     KTVLog.add("listen: 直连播放 \(song.bvid)")
+                } else {
+                    // 网易 / 酷我：走各自音源取直链
+                    let url = try await ListenSource.shared.streamURL(for: song)
+                    guard self.playToken == token else { return }
+                    self.player.load(url: url,
+                                     referer: ListenSource.headerReferer(kind),
+                                     userAgent: ListenSource.userAgent)
+                    self.player.play()
+                    self.isPlaying = true
+                    self.loading = false
+                    self.status = ""
+                    self.skipGuard = 0
+                    self.seekAfterLoad(startAt)
+                    KTVLog.add("listen: \(kind.title)直连播放 \(song.bvid)")
                 }
             } catch {
                 guard self.playToken == token else { return }
@@ -384,7 +406,7 @@ final class ListenStore: ObservableObject {
                 // 只剩试听片段这类：直接跳下一首，别让用户对着一条放不动的歌发呆
                 if let e = error as? ListenSource.ListenError, case .previewOnly = e, self.skipGuard < 4 {
                     self.skipGuard += 1
-                    self.status = "这首在网易只有试听片段，已跳下一首"
+                    self.status = "这首只有试听片段，已跳下一首"
                     KTVLog.add("listen: 试听片段跳过 \(song.bvid)")
                     self.next()
                     return
@@ -404,7 +426,7 @@ final class ListenStore: ObservableObject {
     }
 
     /// 直连那条 DASH 音频放不动时，退一步：把音轨下到本地再播
-    /// （这是 B 站那套的兜底；2 号楼自己的歌没有这条退路，取不到就直接报错）
+    /// （这是 B 站那套的兜底；网易 / 酷我的歌没有这条退路，取不到就直接报错）
     private func handlePlaybackFailure(_ msg: String) {
         guard let song = current, !fallbackTried else {
             loading = false
@@ -412,7 +434,7 @@ final class ListenStore: ObservableObject {
             status = msg
             return
         }
-        if ListenSource.shared.isMine(song.bvid) {
+        if ListenSource.shared.kind(of: song.bvid) != .bili {
             fallbackTried = true
             loading = false
             isPlaying = false

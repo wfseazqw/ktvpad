@@ -1,10 +1,35 @@
 import Foundation
 
-/// 2 号楼（听歌）自己的歌源：网易云音乐。
+/// 听歌模式可以选的三个曲库。歌的 bvid 前缀跟着源换，跨源的歌 id 互不认错：
+/// 网易 `ne:<歌曲 id>`、酷我 `kw:<音乐 id>`、B 站就是原本的 BV 号（不带前缀）
+enum ListenSourceKind: String, CaseIterable, Identifiable {
+    case netease = "ne"
+    case kuwo = "kw"
+    case bili = "bv"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .netease: return "网易云"
+        case .kuwo: return "酷我"
+        case .bili: return "B 站"
+        }
+    }
+
+    var prefix: String {
+        switch self {
+        case .netease: return "ne:"
+        case .kuwo: return "kw:"
+        case .bili: return ""
+        }
+    }
+}
+
+/// 2 号楼（听歌）自己的歌源：网易云 / 酷我 / B 站，设置里选一个。
 ///
-/// 跟 1 号楼（K歌）彻底分开：搜索走网易的 cloudsearch，取流走网易的公开外链，
+/// 跟 1 号楼（K歌）彻底分开：搜索走选定曲库的公开接口，取流走各自的直链，
 /// 时长口径按听歌自己的规矩（单曲 ≤ 15 分钟），缓存只用听歌自己的 ListenListCache。
-/// B 站那套（BiliService / SearchCache）是 1 号楼的，这里一概不碰。
 ///
 /// 网易有一批歌（版权受限）外链只给三四十秒的试听片段：拿不到「整首」的，直接判为不可播，
 /// 列表里就不出现，避免出现“点了加载、放几秒就停”的情况。
@@ -13,6 +38,23 @@ final class ListenSource {
 
     /// 听歌自己的 id 命名空间：B 站 bvid 不可能带这个前缀，两边的歌不会互相认错
     static let prefix = "ne:"
+
+    /// 音源设置：ktv.listen.source，默认网易云
+    static let keySource = "ktv.listen.source"
+
+    static var current: ListenSourceKind {
+        get { ListenSourceKind(rawValue: UserDefaults.standard.string(forKey: keySource) ?? "ne") ?? .netease }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: keySource) }
+    }
+
+    /// 各源的 Referer（取流时塞进 AVURLAsset 的头）
+    static func headerReferer(_ kind: ListenSourceKind) -> String {
+        switch kind {
+        case .netease: return ListenSource.referer
+        case .kuwo: return "https://www.kuwo.cn/"
+        case .bili: return "https://www.bilibili.com/"
+        }
+    }
     /// 单曲上限 15 分钟：超过的不进听歌列表
     static let maxSeconds = 15 * 60
     /// 太短的片段（十几秒的剪辑）也不要
@@ -63,13 +105,23 @@ final class ListenSource {
         URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
     }()
 
-    /// 这个 bvid 是不是听歌自己的
-    func isMine(_ bvid: String) -> Bool { bvid.hasPrefix(ListenSource.prefix) }
+    /// 这首歌是哪个曲库来的（看 bvid 前缀；不带前缀的一律当 B 站的 BV 号）
+    func kind(of bvid: String) -> ListenSourceKind {
+        if bvid.hasPrefix("ne:") { return .netease }
+        if bvid.hasPrefix("kw:") { return .kuwo }
+        return .bili
+    }
 
+    /// 这个 bvid 是不是“当前选的音源”的歌：切源之后，旧源的歌不进队列 / 收藏 / 最近
+    func isMine(_ bvid: String) -> Bool { kind(of: bvid) == ListenSource.current }
+
+    /// 剥掉前缀，拿源里的原 id（B 站的 bvid 直接用，不走这里）
     func rid(of bvid: String) -> String? {
-        guard isMine(bvid) else { return nil }
-        let r = String(bvid.dropFirst(ListenSource.prefix.count))
-        return r.isEmpty ? nil : r
+        for p in ["ne:", "kw:"] where bvid.hasPrefix(p) {
+            let r = String(bvid.dropFirst(p.count))
+            return r.isEmpty ? nil : r
+        }
+        return nil
     }
 
     // MARK: - 搜索
@@ -77,6 +129,15 @@ final class ListenSource {
     func search(keyword: String, page: Int, size: Int = 30) async throws -> [Song] {
         let kw = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !kw.isEmpty else { return [] }
+        switch ListenSource.current {
+        case .netease: return try await searchNetease(kw, page: page, size: size)
+        case .kuwo: return try await searchKuwo(kw, page: page, size: size)
+        case .bili: return try await searchBili(kw, page: page)
+        }
+    }
+
+    // 网易：cloudsearch，一次给一页
+    private func searchNetease(_ kw: String, page: Int, size: Int) async throws -> [Song] {
         guard var comp = URLComponents(string: "https://music.163.com/api/cloudsearch/pc") else {
             throw ListenError.badData
         }
@@ -123,9 +184,85 @@ final class ListenSource {
         return out
     }
 
+    // 酷我：老搜索接口回的是一段带单引号的伪 JSON，只能按字段自己抠
+    private func searchKuwo(_ kw: String, page: Int, size: Int) async throws -> [Song] {
+        guard var comp = URLComponents(string: "https://search.kuwo.cn/r.s") else {
+            throw ListenError.badData
+        }
+        comp.queryItems = [
+            URLQueryItem(name: "all", value: kw),
+            URLQueryItem(name: "ft", value: "music"),
+            URLQueryItem(name: "client", value: "kt"),
+            URLQueryItem(name: "pn", value: String(max(0, page - 1))),
+            URLQueryItem(name: "rn", value: String(size)),
+            URLQueryItem(name: "rformat", value: "json"),
+            URLQueryItem(name: "encoding", value: "utf8")
+        ]
+        guard let url = comp.url else { throw ListenError.badData }
+        let data = try await get(url, referer: "https://www.kuwo.cn/")
+        let text = String(data: data, encoding: .utf8) ?? ""
+        guard !text.isEmpty else { throw ListenError.badData }
+
+        var seen = Set<String>()
+        var out: [Song] = []
+        for chunk in text.components(separatedBy: "{'AARTIST'") {
+            guard let rid = tag(chunk, "DC_TARGETID"), !rid.isEmpty,
+                  let name = tag(chunk, "NAME"), !name.isEmpty else { continue }
+            let title = clean(name)
+            guard !title.isEmpty else { continue }
+            // 听歌只听原唱：伴奏 / 纯音乐 / KTV 版一律不进来
+            if Song.looksLikeAccompaniment(title) || title.lowercased().contains("ktv") { continue }
+
+            let secs = Int(tag(chunk, "DURATION") ?? "") ?? 0
+            guard secs >= ListenSource.minSeconds, secs <= ListenSource.maxSeconds else { continue }
+
+            let artist = clean(tag(chunk, "ARTIST") ?? "")
+            let key = title.lowercased() + "|" + artist.lowercased()
+            guard !seen.contains(key) else { continue }
+            seen.insert(key)
+
+            var cover = tag(chunk, "PICPATH") ?? ""
+            if !cover.hasPrefix("http") { cover = "" }   // 空的一般是没封面，宁可不显示也不给错图
+
+            out.append(Song(bvid: "kw:" + rid,
+                            title: title,
+                            author: artist,
+                            duration: ListenSource.timeText(secs),
+                            cover: cover))
+        }
+        return out
+    }
+
+    // B 站：跟 1 号楼共用那套搜索，只留 30 秒 ~ 15 分钟、不是伴奏的视频
+    private func searchBili(_ kw: String, page: Int) async throws -> [Song] {
+        let list = try await BiliService.shared.search(keyword: kw, page: page)
+        var seen = Set<String>()
+        var out: [Song] = []
+        for s in list {
+            let secs = s.seconds
+            guard secs >= ListenSource.minSeconds, secs <= ListenSource.maxSeconds else { continue }
+            if Song.looksLikeAccompaniment(s.title) { continue }
+            let key = s.title.lowercased() + "|" + s.author.lowercased()
+            guard !seen.contains(key) else { continue }
+            seen.insert(key)
+            out.append(s)
+        }
+        return out
+    }
+
+    /// 酷我那套伪 JSON 抠一个字段：'KEY':'value'
+    private func tag(_ raw: String, _ key: String) -> String? {
+        guard let r = raw.range(of: "'\(key)':'") else { return nil }
+        let start = r.upperBound
+        guard let end = raw[start...].firstIndex(of: "'") else { return nil }
+        return String(raw[start..<end])
+    }
+
     /// 只留下“能整首放”的歌：拿不到整首、只有试听的一律剔掉
+    /// B 站的歌不在这里核（每条都要多打两个接口，太慢），取流那一步失败会自动跳下一首
     func playable(_ songs: [Song], concurrency: Int = 8) async -> [Song] {
         guard !songs.isEmpty else { return [] }
+        if ListenSource.current == .bili { return songs }
         var out: [Song] = []
         var index = 0
         let total = songs.count
@@ -159,6 +296,15 @@ final class ListenSource {
             return c.url
         }
         guard let rid = rid(of: song.bvid) else { throw ListenError.badData }
+        switch kind(of: song.bvid) {
+        case .netease: return try await neteaseStream(song, rid: rid)
+        case .kuwo: return try await kuwoStream(song, rid: rid)
+        case .bili: throw ListenError.noStream   // B 站走 BiliService，不走这里
+        }
+    }
+
+    /// 网易：外链跳到 http 的 CDN 地址，自己换成 https 再核一遍是不是整首
+    private func neteaseStream(_ song: Song, rid: String) async throws -> URL {
         guard var comp = URLComponents(string: "https://music.163.com/song/media/outer/url") else {
             throw ListenError.badData
         }
@@ -187,6 +333,35 @@ final class ListenSource {
         guard bytes > 0, Double(bytes) / secs >= ListenSource.fullBytesPerSecond else {
             throw ListenError.previewOnly
         }
+
+        store(url: target, for: song.bvid)
+        return target
+    }
+
+    /// 酷我：anti.s 直接回一段纯文本的 mp3 地址（本来就是 https）
+    private func kuwoStream(_ song: Song, rid: String) async throws -> URL {
+        guard let api = URL(string: "http://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=MUSIC_\(rid)") else {
+            throw ListenError.badData
+        }
+        let data = try await get(api, referer: "https://www.kuwo.cn/")
+        let text = (String(data: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix("http"), let raw = URL(string: text) else { throw ListenError.noStream }
+
+        var target = raw
+        if target.scheme == "http", var c = URLComponents(url: target, resolvingAgainstBaseURL: false) {
+            c.scheme = "https"
+            if let u = c.url { target = u }
+        }
+        guard target.scheme == "https" else { throw ListenError.noStream }
+
+        let final = try await head(target, session: URLSession.shared)
+        guard (200..<300).contains(final.statusCode) else { throw ListenError.noStream }
+        let type = (final.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+        guard type.contains("audio") || type.contains("octet-stream") else { throw ListenError.noStream }
+        // 酷我偶尔给的是片段：按码率判一下，太小的当试听
+        let bytes = Int(final.value(forHTTPHeaderField: "Content-Length") ?? "") ?? 0
+        let secs = Double(max(song.seconds, 1))
+        if bytes > 0, Double(bytes) / secs < 6000 { throw ListenError.previewOnly }
 
         store(url: target, for: song.bvid)
         return target
@@ -261,10 +436,10 @@ final class ListenSource {
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func get(_ url: URL) async throws -> Data {
+    private func get(_ url: URL, referer: String = ListenSource.referer) async throws -> Data {
         var req = URLRequest(url: url)
         req.setValue(ua, forHTTPHeaderField: "User-Agent")
-        req.setValue(ListenSource.referer, forHTTPHeaderField: "Referer")
+        req.setValue(referer, forHTTPHeaderField: "Referer")
         req.timeoutInterval = 15
         let (data, resp) = try await URLSession.shared.data(for: req)
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {

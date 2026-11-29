@@ -5,6 +5,8 @@ struct SettingsView: View {
     @EnvironmentObject var store: QueueStore
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var lib = LibraryStore.shared
+    /// 换音源后要立刻反映到这颗三选一上
+    @ObservedObject private var listen = ListenStore.shared
 
     private let sections = ["模式", "播放设置", "全屏", "数据", "关于"]
     @State private var section = 0
@@ -162,6 +164,17 @@ struct SettingsView: View {
             Text("K 歌模式：点歌、看画面、切伴奏、升降调。\n听歌模式：另做的一套独立界面，只拉纯音频流，不出视频画面，也不带 K 歌那些控件；省流量，专门用来听歌。")
                 .font(.system(size: KTV.fsBody))
                 .foregroundColor(KTV.dim)
+
+            row("听歌模式 · 音乐源", detail: "换个曲库听歌：搜索、首页歌单、播放、歌词都跟着换，换的当下会把正在放的歌和播放列表清空") {
+                radios(ListenSourceKind.allCases.map { $0.title },
+                       selected: ListenSourceKind.allCases.firstIndex(of: ListenSource.current) ?? 0) { i in
+                    let kind = ListenSourceKind.allCases[i]
+                    guard kind != ListenSource.current else { return }
+                    ListenSource.current = kind
+                    ListenListCache.shared.clear()
+                    ListenStore.shared.sourceChanged()
+                }
+            }
         }
         .padding(.top, 16)
     }
@@ -301,6 +314,7 @@ struct SettingsView: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(KTV.goldFlat.opacity(0.14)))
                 }
+                bullet("新增「听歌模式 · 音乐源」：酷我 / 网易云 / B 站三选一，搜索、首页歌单、播放、歌词整条链路跟着换；换的当下正在放的歌和播放列表会清空")
                 bullet("K 歌 ↔ 听歌换模式改成两页一起整屏平移（以前只有新页面从右边盖上来，看着不齐）")
                 bullet("播放页没有歌时，“还没有在放的歌”改成居中；tab 栏上方那条多余的窄边去掉")
                 bullet("底部「迷你播放条 + tab 栏」钉在屏幕最底部，首页 / 播放 / 我的三页位置完全一致")

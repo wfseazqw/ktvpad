@@ -46,25 +46,35 @@ final class CategoryState {
 
 /// 听歌模式「歌曲列表」页当天结果的常驻副本：
 /// 同一个关键词当天再打开直接给这份，不重搜也不读磁盘；下拉刷新才重新取。
+/// 键里带音源，切源以后同一个关键词不会拿到旧源的歌。
 final class ListenListCache {
     static let shared = ListenListCache()
 
     private var map: [String: (day: String, at: Double, songs: [Song])] = [:]
     private let limit = 60
 
+    private func key(_ keyword: String) -> String {
+        ListenSource.current.rawValue + "|" + keyword
+    }
+
     func today(_ keyword: String) -> [Song]? {
-        guard let e = map[keyword], e.day == SearchCache.dayString(), !e.songs.isEmpty else { return nil }
+        guard let e = map[key(keyword)], e.day == SearchCache.dayString(), !e.songs.isEmpty else { return nil }
         return e.songs
     }
 
     func save(_ keyword: String, _ songs: [Song]) {
         guard !songs.isEmpty else { return }
-        map[keyword] = (SearchCache.dayString(), Date().timeIntervalSince1970, songs)
+        map[key(keyword)] = (SearchCache.dayString(), Date().timeIntervalSince1970, songs)
         if map.count > limit {
             let sorted = map.sorted { $0.value.at < $1.value.at }
             for (k, _) in sorted.prefix(map.count - limit) {
                 map.removeValue(forKey: k)
             }
         }
+    }
+
+    /// 切源时清空：首页歌单卡片、搜索页都重新按新源取
+    func clear() {
+        map.removeAll()
     }
 }
