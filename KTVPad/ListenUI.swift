@@ -1354,6 +1354,9 @@ struct ListenNowPlaying: View {
     /// 右滑返回时整页跟着手指走，松手不到阈值就弹回
     @State private var backOffset: CGFloat = 0
     @State private var leavingBack = false
+    /// 唱片下面那两句歌词：当前一句 + 下一句
+    @State private var previewLines: [LyricLine] = []
+    @State private var previewRid = ""
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -1397,6 +1400,7 @@ struct ListenNowPlaying: View {
                                 }
                             }
                     )
+                    previewLyrics(song)
                     info(song)
                     progressBar
                     controls
@@ -1427,7 +1431,11 @@ struct ListenNowPlaying: View {
         .onAppear {
             refreshInsets()
             spin = listen.isPlaying && listen.current != nil
+            if let song = listen.current { ensurePreviewLyrics(song) }
             KTVLog.add("listen: 播放页 top=\(insets.top) bottom=\(insets.bottom) 屏 \(UIScreen.main.bounds.width)x\(UIScreen.main.bounds.height)")
+        }
+        .onChange(of: listen.current?.bvid) { _ in
+            if let song = listen.current { ensurePreviewLyrics(song) }
         }
         .onChange(of: listen.isPlaying) { playing in
             spin = playing && listen.current != nil
@@ -1438,6 +1446,71 @@ struct ListenNowPlaying: View {
     private var currentIsFavorite: Bool {
         guard let song = listen.current else { return false }
         return listen.isFavorite(song)
+    }
+
+    /// 唱片下面两句歌词：正在唱的一句 + 接下来一句，跟着进度往前走
+    private func previewLyrics(_ song: Song) -> some View {
+        let i = previewIndex(song)
+        let cur: LyricLine? = (i >= 0 && i < previewLines.count) ? previewLines[i] : nil
+        let nxt: LyricLine? = (i + 1 >= 0 && i + 1 < previewLines.count) ? previewLines[i + 1] : nil
+        return VStack(spacing: 3) {
+            Text(cur?.text ?? (previewLines.isEmpty ? "" : "…"))
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(.white.opacity(0.92))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity)
+            Text(nxt?.text ?? " ")
+                .font(.system(size: 12))
+                .foregroundColor(.white.opacity(0.42))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity)
+        }
+        .frame(height: 38)
+        .padding(.horizontal, 12)
+        // 翻到歌词那一面时收起，避免和整页歌词重复
+        .opacity(showLyrics ? 0 : 1)
+        .animation(.easeInOut(duration: 0.20), value: showLyrics)
+        .animation(.easeInOut(duration: 0.18), value: i)
+    }
+
+    /// 歌词校准值（歌词页里调过的那份，按歌曲存）
+    private func previewOffset(_ song: Song) -> Double {
+        guard let s = UserDefaults.standard.string(forKey: "ktv.lyric.offset"),
+              let data = s.data(using: .utf8),
+              let d = try? JSONDecoder().decode([String: Double].self, from: data) else { return 0 }
+        return d[song.bvid] ?? 0
+    }
+
+    private func previewIndex(_ song: Song) -> Int {
+        guard !previewLines.isEmpty else { return -1 }
+        let t = listen.progress - previewOffset(song)
+        if t < previewLines[0].time - 0.15 { return -1 }
+        var lo = 0, hi = previewLines.count - 1, ans = 0
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            if previewLines[mid].time <= t { ans = mid; lo = mid + 1 } else { hi = mid - 1 }
+        }
+        return ans
+    }
+
+    private func ensurePreviewLyrics(_ song: Song) {
+        guard let rid = ListenSource.shared.rid(of: song.bvid) else { return }
+        if rid == previewRid, !previewLines.isEmpty { return }
+        previewRid = rid
+        if let c = ListenLyric.shared.cached(rid), !c.isEmpty {
+            previewLines = c
+            return
+        }
+        previewLines = []
+        Task {
+            let l = await ListenLyric.shared.load(rid)
+            await MainActor.run {
+                guard previewRid == rid else { return }
+                previewLines = l
+            }
+        }
     }
 
     /// 屏幕左边缘往右滑返回：整页跟着手指走，过了阈值顺势滑出去
@@ -1699,6 +1772,8 @@ struct ListenLyricPanel: View {
     @State private var idx = -1
     /// 手动滚歌词的时候先别自动跟，免得跟手指抢
     @State private var holdUntil = Date()
+    /// 刚刚滑过（不是点）：这时候松手不要当成点歌词跳句
+    @State private var lastMoveAt = Date.distantPast
     /// 歌词校准：正值＝歌词整体往后推（看着“慢”），按歌曲记住
     @State private var offset: Double = 0
 
@@ -1754,7 +1829,12 @@ struct ListenLyricPanel: View {
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
-                    .onChanged { _ in holdUntil = Date().addingTimeInterval(3) }
+                    .onChanged { v in
+                        holdUntil = Date().addingTimeInterval(3)
+                        if abs(v.translation.width) > 6 || abs(v.translation.height) > 6 {
+                            lastMoveAt = Date()
+                        }
+                    }
             )
         }
     }
@@ -1762,6 +1842,8 @@ struct ListenLyricPanel: View {
     private func row(_ line: LyricLine) -> some View {
         let cur = line.id == idx
         return Button {
+            // 刚滑过就别跳：左右滑是收起/展开歌词页，不能被当成点了这一句
+            guard Date().timeIntervalSince(lastMoveAt) > 0.30 else { return }
             holdUntil = Date().addingTimeInterval(3)
             idx = line.id
             onSeek(line.time + offset)

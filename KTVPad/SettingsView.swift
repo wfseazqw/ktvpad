@@ -301,9 +301,8 @@ struct SettingsView: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(KTV.goldFlat.opacity(0.14)))
                 }
-                bullet("歌词页左滑/右滑只用来收起或展开歌词，碰到歌词不会再跳句，也不影响正在播放")
-                bullet("歌词校准的偏移会按歌曲保存，下次进这首自动恢复，不用再调")
-                bullet("设置里：这个开关改叫「自动播放」；模式说明去掉「跟以前一样」四个字")
+                bullet("播放页唱片下面新增两句歌词：当前唱到的一句 + 下一句，跟着播放自动切换")
+                bullet("修掉歌词页左右滑时误跳句的问题：滑动只收起/展开歌词，只有轻点一句才会跳过去")
             }
             .padding(.top, 8)
 
