@@ -112,6 +112,9 @@ final class KTVRootController: UIViewController {
                 .environmentObject(LibraryStore.shared)
         )
 
+        // 锁屏 / 车机蓝牙的按键和“正在播放”信息要挂在这个 store 上
+        NowPlaying.shared.install(queue: store)
+
         // 键盘一起一落，等系统的布局动作跑完再钉一遍（动画过程中多钉几次，动画结束后再钉一遍兜底）
         let center = NotificationCenter.default
         let repin: (Notification) -> Void = { [weak self] _ in

@@ -557,6 +557,30 @@ final class QueueStore: ObservableObject {
         playCurrent()
     }
 
+    /// 手动点“上一曲”：车机蓝牙的上一曲也走这里。
+    /// 跟 playNext 对称——到头绕回去，不会停在“已经是第一首”。
+    func playPrev() {
+        guard !queue.isEmpty else {
+            player.stop()
+            currentIndex = -1
+            status = "队列是空的，先点几首"
+            return
+        }
+        if currentIndex < 0 {
+            currentIndex = 0
+            playCurrent()
+            return
+        }
+        let target = currentIndex - 1
+        if target < 0 {
+            currentIndex = queue.count - 1
+            playCurrent()
+            return
+        }
+        currentIndex = target
+        playCurrent()
+    }
+
     /// 手动切伴奏前先让出分离引擎：作废当前那轮预分离，正在算的那首也停掉
     private func stopPrefetch() {
         prefetchGeneration += 1

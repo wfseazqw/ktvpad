@@ -39,9 +39,12 @@ targets:
       properties:
         CFBundleDisplayName: 随心K
         CFBundleName: 随心K
-        CFBundleShortVersionString: "1.12.44"
-        CFBundleVersion: "97"
+        CFBundleShortVersionString: "1.12.45"
+        CFBundleVersion: "98"
         LSRequiresIPhoneOS: true
+        # 没有这一项，App 一进后台就被系统挂起：听歌 / 唱到一半声音直接断
+        UIBackgroundModes:
+          - audio
         UILaunchScreen: {}
         UIViewControllerBasedStatusBarAppearance: false
         UISupportedInterfaceOrientations:

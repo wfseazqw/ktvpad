@@ -789,9 +789,9 @@ struct ListenMineTab: View {
 
     /// 最近播放的排序方式：0 最近听的、1 按歌名、2 按歌手
     @State private var recentSort = 0
-    /// 收藏 / 最近播放默认展开，点一下收起
-    @State private var favoritesOpen = true
-    @State private var recentOpen = true
+    /// 收藏 / 最近播放默认收起，只显示「N 首」，点一下展开
+    @State private var favoritesOpen = false
+    @State private var recentOpen = false
     /// 点了哪一首，等用户选下一步
     @State private var pending: Song?
 
@@ -987,6 +987,9 @@ struct ListenMineTab: View {
                 Text("最近播放")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white)
+                Text("\(listen.recent.count) 首")
+                    .font(.system(size: 10))
+                    .foregroundColor(KTV.dim)
                 Spacer()
 
                 Button { recentSort = (recentSort + 1) % 3 } label: {
