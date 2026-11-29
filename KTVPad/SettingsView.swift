@@ -279,32 +279,31 @@ struct SettingsView: View {
         return "\(ver)（build \(build)）"
     }
 
+    /// 只取版本号，给“更新说明”旁边挂个标
+    private var shortVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+    }
+
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             infoLine("版本", versionText)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("版本说明")
-                    .font(.system(size: 14))
-                    .foregroundColor(.white.opacity(0.9))
-                Text("这个 App 只用来自己练歌，没有内置曲库。K 歌和听歌是同一份安装包里的两套界面，顶部按钮随时能切。")
-                    .font(.system(size: KTV.fsBody))
-                    .foregroundColor(KTV.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.top, 8)
-
+            // 只留“当前版本更新了什么”，旧的版本说明和更新列表都撤了
             VStack(alignment: .leading, spacing: 9) {
-                Text("更新内容")
-                    .font(.system(size: 14))
-                    .foregroundColor(.white.opacity(0.9))
-                changelog("1.12.57", "统一按压反馈、页面底色加层次；听歌换成金色系；关于页重写")
-                changelog("1.12.56", "开屏动画整体放慢一倍")
-                changelog("1.12.55", "开屏页加入场动画：两张模式卡左右滑入、轻微倾斜后回正")
-                changelog("1.12.54", "开屏页重做：铺音乐背景图，标题与卡片重排版")
-                changelog("1.12.53", "推荐页横幅改成连续缩放，停稳不再突然放大")
-                changelog("1.12.52", "横滑不再带动竖滚；去掉调试用的测量条")
-                changelog("1.12.51", "修 iPhone 横屏时横幅只剩上方一条能滑的问题")
+                HStack(spacing: 8) {
+                    Text("更新说明")
+                        .font(.system(size: 14))
+                        .foregroundColor(.white.opacity(0.9))
+                    Text(shortVersion)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(KTV.goldFlat)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(KTV.goldFlat.opacity(0.14)))
+                }
+                bullet("歌词页左滑/右滑可直接跳到手指下那一句，跳转只换播放位置，正在播放不会停")
+                bullet("新增歌词校准：按歌曲把歌词调快或调慢，步进 100ms 和 1s，可一键复位")
+                bullet("关于页去掉版本说明和历次更新列表，只保留当前版本的更新说明")
             }
             .padding(.top, 8)
 
@@ -331,12 +330,11 @@ struct SettingsView: View {
         .padding(.top, 16)
     }
 
-    private func changelog(_ ver: String, _ note: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text(ver)
-                .font(.system(size: KTV.fsBody, weight: .semibold))
+    private func bullet(_ note: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("·")
+                .font(.system(size: KTV.fsBody))
                 .foregroundColor(KTV.goldFlat)
-                .frame(width: 62, alignment: .leading)
             Text(note)
                 .font(.system(size: KTV.fsBody))
                 .foregroundColor(.white.opacity(0.72))

@@ -1699,6 +1699,10 @@ struct ListenLyricPanel: View {
     @State private var idx = -1
     /// 手动滚歌词的时候先别自动跟，免得跟手指抢
     @State private var holdUntil = Date()
+    /// 歌词校准：正值＝歌词整体往后推（看着“慢”），按歌曲记住
+    @State private var offset: Double = 0
+
+    private let offsetKey = "ktv.lyric.offset"
 
     var body: some View {
         Group {
@@ -1707,7 +1711,10 @@ struct ListenLyricPanel: View {
             } else if lines.isEmpty {
                 tip("这首歌没有歌词")
             } else {
-                list
+                VStack(spacing: 0) {
+                    list
+                    adjustBar
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -1757,7 +1764,7 @@ struct ListenLyricPanel: View {
         return Button {
             holdUntil = Date().addingTimeInterval(3)
             idx = line.id
-            onSeek(line.time)
+            onSeek(line.time + offset)
         } label: {
             VStack(spacing: 4) {
                 Text(line.text)
@@ -1778,6 +1785,72 @@ struct ListenLyricPanel: View {
         }
         .buttonStyle(KTVTapStyle())
         .animation(.easeInOut(duration: 0.18), value: idx)
+        // 在某句歌词上左右滑：直接跳到这一句。竖滑不动它，交给外面的滚动
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .onEnded { v in
+                    let dx = v.translation.width
+                    let dy = v.translation.height
+                    guard abs(dx) > 36, abs(dx) > abs(dy) * 1.8 else { return }
+                    holdUntil = Date().addingTimeInterval(3)
+                    idx = line.id
+                    onSeek(line.time + offset)
+                }
+        )
+    }
+
+    /// 歌词校准条：快＝歌词提前出现，慢＝往后推；步进 100ms 和 1s，按歌曲记住
+    private var adjustBar: some View {
+        HStack(spacing: 5) {
+            adj("快1s") { setOffset(offset - 1) }
+            adj("快0.1s") { setOffset(offset - 0.1) }
+            Text(offsetText)
+                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .foregroundColor(offset == 0 ? Color.white.opacity(0.40) : KTV.goldFlat)
+                .frame(minWidth: 46)
+            adj("慢0.1s") { setOffset(offset + 0.1) }
+            adj("慢1s") { setOffset(offset + 1) }
+            if offset != 0 {
+                adj("复位") { setOffset(0) }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(Color.black.opacity(0.32))
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
+        }
+    }
+
+    private var offsetText: String {
+        offset == 0 ? "0ms" : String(format: "%+dms", Int((offset * 1000).rounded()))
+    }
+
+    private func adj(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundColor(.white.opacity(0.72))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 5)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.white.opacity(0.10)))
+        }
+        .buttonStyle(KTVTapStyle())
+    }
+
+    private func setOffset(_ v: Double) {
+        offset = min(max((v * 10).rounded() / 10, -5), 5)
+        var dict = UserDefaults.standard.dictionary(forKey: offsetKey) as? [String: Double] ?? [:]
+        if offset == 0 {
+            dict.removeValue(forKey: song.bvid)
+        } else {
+            dict[song.bvid] = offset
+        }
+        UserDefaults.standard.set(dict, forKey: offsetKey)
+        idx = index(at: progress)
     }
 
     private func tip(_ t: String) -> some View {
@@ -1796,19 +1869,23 @@ struct ListenLyricPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// 当前进度落在哪一句（二分：最后一条时间 ≤ 进度）
+    /// 当前进度落在哪一句（二分：最后一条时间 ≤ 进度）。offset 把歌词整体平移后再比
     private func index(at t: Double) -> Int {
         guard !lines.isEmpty else { return -1 }
-        if t < lines[0].time - 0.15 { return -1 }
+        let cur = t - offset
+        if cur < lines[0].time - 0.15 { return -1 }
         var lo = 0, hi = lines.count - 1, ans = 0
         while lo <= hi {
             let mid = (lo + hi) / 2
-            if lines[mid].time <= t { ans = mid; lo = mid + 1 } else { hi = mid - 1 }
+            if lines[mid].time <= cur { ans = mid; lo = mid + 1 } else { hi = mid - 1 }
         }
         return ans
     }
 
     private func reload() {
+        // 每首歌自己记一份歌词校准
+        let dict = UserDefaults.standard.dictionary(forKey: offsetKey) as? [String: Double] ?? [:]
+        offset = dict[song.bvid] ?? 0
         guard let rid = ListenSource.shared.rid(of: song.bvid) else {
             lines = []; loading = false; loadedRid = ""; idx = -1
             return
