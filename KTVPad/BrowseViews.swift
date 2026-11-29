@@ -31,14 +31,41 @@ enum KTV {
     static let fsAux: CGFloat = 11
 }
 
-/// 统一的按压反馈：按下缩一点、暗一点，抬手弹回
+/// 统一的按压反馈：按下缩一点、暗一点，抬手用弹簧弹回
 struct KTVTapStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.82 : 1)
-            .animation(.easeOut(duration: 0.13), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.80 : 1)
+            .animation(configuration.isPressed
+                       ? .easeOut(duration: 0.12)
+                       : .spring(response: 0.32, dampingFraction: 0.62),
+                       value: configuration.isPressed)
     }
+}
+
+/// 列表行第一次出现时淡入并轻微上移；只给前 12 行错开，后面的直接显示，长列表不掉帧
+struct KTVRowIn: ViewModifier {
+    let index: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var on = false
+
+    private var delay: Double { min(Double(max(0, index)), 11) * 0.03 }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(reduceMotion || on ? 1 : 0)
+            .offset(y: reduceMotion || on ? 0 : 10)
+            .onAppear {
+                guard !on else { return }
+                guard !reduceMotion else { on = true; return }
+                withAnimation(.easeOut(duration: 0.26).delay(delay)) { on = true }
+            }
+    }
+}
+
+extension View {
+    func ktvRowIn(_ index: Int) -> some View { modifier(KTVRowIn(index: index)) }
 }
 
 /// 屏幕左边缘往右滑 = 回上一页
@@ -169,8 +196,9 @@ struct SongGrid: View {
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 128 : 150), spacing: 12)], spacing: 14) {
-            ForEach(songs) { song in
+            ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
                 SongTile(song: song, onPick: { onPick(song) })
+                    .ktvRowIn(i)
                     .onAppear {
                         if song.id == songs.last?.id { onLoadMore?() }
                     }
@@ -332,6 +360,7 @@ struct SongRow: View {
         .background(Color.white.opacity(index % 2 == 0 ? 0.045 : 0.02))
         .contentShape(Rectangle())
         .onTapGesture { onPick() }
+        .ktvRowIn(index - 1)
     }
 }
 

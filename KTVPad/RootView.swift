@@ -147,15 +147,18 @@ struct RootView: View {
             }
 
             if let song = store.current, store.isFullscreenPlaying {
-                PlayerFullScreenView(song: song,
-                                     player: store.player.player,
-                                     promptEnabled: store.promptEnabled,
-                                     promptSeconds: store.promptSeconds,
-                                     nextTitle: store.nextSong?.title) {
-                    store.isFullscreenPlaying = false
-                    resetIdle()
+                Group {
+                    PlayerFullScreenView(song: song,
+                                         player: store.player.player,
+                                         promptEnabled: store.promptEnabled,
+                                         promptSeconds: store.promptSeconds,
+                                         nextTitle: store.nextSong?.title) {
+                        store.isFullscreenPlaying = false
+                        resetIdle()
+                    }
+                    .transition(.opacity)
                 }
-                .transition(.opacity)
+                .animation(.easeInOut(duration: 0.25), value: store.isFullscreenPlaying)
             }
         }
         .onPreferenceChange(TopBarHeightKey.self) { h in
@@ -294,6 +297,9 @@ struct RootView: View {
                         // 当前页签永远露着；结果页叠在它上面。这样任何状态下都不会出现“整屏空白”或
                         // “结果页盖着别的页签不走”的情况
                         .opacity(t == tab ? 1 : 0)
+                        // 换页签时新页轻轻上浮到位
+                        .offset(y: t == tab ? 0 : 8)
+                        .animation(.easeInOut(duration: 0.24), value: tab)
                         .allowsHitTesting(t == tab)
                         .zIndex(t == tab ? 1 : 0)
                 }
@@ -302,12 +308,16 @@ struct RootView: View {
             if showingResults, !resultKeyword.isEmpty {
                 // 结果页数据按关键词常驻：当天再点同一个歌单/歌手/搜索词，直接用上次那份，不再发请求
                 // .id(关键词)：换一份内容就换一个视图实例，绝不会拿上一份的旧数据继续显示
-                FeedResultView(feed: FeedRegistry.shared.model("search:" + resultKeyword),
-                               onBack: { showingResults = false },
-                               onPick: pick)
-                    .id(resultKeyword)
-                    .environmentObject(store)
-                    .zIndex(2)
+                Group {
+                    FeedResultView(feed: FeedRegistry.shared.model("search:" + resultKeyword),
+                                   onBack: { showingResults = false },
+                                   onPick: pick)
+                        .id(resultKeyword)
+                        .environmentObject(store)
+                        .transition(.move(edge: .trailing))
+                }
+                .animation(.easeInOut(duration: 0.28), value: showingResults)
+                .zIndex(2)
             }
         }
     }
@@ -492,6 +502,7 @@ private struct SideNav: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.top, 18)
+                    .animation(.easeInOut(duration: 0.22), value: tab)
 
                     Spacer()
 
@@ -572,6 +583,7 @@ private struct SideNav: View {
         }
         .padding(.top, tight ? 6 : 16)
         .frame(maxWidth: .infinity)
+        .animation(.easeInOut(duration: 0.22), value: tab)
     }
 
     private func settingsButton(width: CGFloat, height: CGFloat) -> some View {
@@ -971,10 +983,16 @@ private struct PlayerBar: View {
     private func songBlock(_ song: Song) -> some View {
         HStack(spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
-                CoverImage(urlString: song.cover)
-                    .frame(width: compact ? 46 : 84, height: compact ? 32 : 48)
-                    .clipped()
-                    .cornerRadius(6)
+                // 切歌时封面交叉淡入淡出，不硬切
+                ZStack {
+                    CoverImage(urlString: song.cover)
+                        .id(song.bvid)
+                        .transition(.opacity)
+                }
+                .animation(.easeInOut(duration: 0.30), value: song.bvid)
+                .frame(width: compact ? 46 : 84, height: compact ? 32 : 48)
+                .clipped()
+                .cornerRadius(6)
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.system(size: compact ? 7 : 8, weight: .bold))
                     .foregroundColor(.white.opacity(0.9))

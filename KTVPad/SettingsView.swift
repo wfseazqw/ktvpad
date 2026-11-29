@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject var store: QueueStore
@@ -7,6 +8,8 @@ struct SettingsView: View {
 
     private let sections = ["模式", "播放设置", "全屏", "数据", "关于"]
     @State private var section = 0
+    /// 进设置页时从右边滑进来
+    @State private var entered = false
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -107,6 +110,16 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(KTV.panel)
         .ktvEdgeBack { dismiss() }
+        .opacity(entered ? 1 : 0)
+        .offset(x: entered ? 0 : 26)
+        .onAppear {
+            guard !entered else { return }
+            if UIAccessibility.isReduceMotionEnabled {
+                entered = true
+            } else {
+                withAnimation(.easeOut(duration: 0.26)) { entered = true }
+            }
+        }
     }
 
     @ViewBuilder private var sectionContent: some View {

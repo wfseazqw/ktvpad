@@ -259,38 +259,54 @@ struct ListenRootView: View {
             }
 
             if showList {
-                ListenLibraryTab(insets: insets,
-                                 keyword: libraryKeyword,
-                                 trigger: searchTick,
-                                 onClose: { showList = false },
-                                 onPlayOne: { song in
-                    listen.playAppended(song)
-                    showList = false
-                    tab = .playing
-                },
-                                 onPick: { song, list in
-                    listen.play(song, in: list)
-                    showList = false
-                    tab = .playing
-                })
+                Group {
+                    ListenLibraryTab(insets: insets,
+                                     keyword: libraryKeyword,
+                                     trigger: searchTick,
+                                     onClose: { showList = false },
+                                     onPlayOne: { song in
+                        listen.playAppended(song)
+                        showList = false
+                        tab = .playing
+                    },
+                                     onPick: { song, list in
+                        listen.play(song, in: list)
+                        showList = false
+                        tab = .playing
+                    })
+                        .transition(.move(edge: .trailing))
+                }
+                .animation(.easeInOut(duration: 0.28), value: showList)
             }
 
             if showQueue {
-                ListenTracksPanel(kind: .queue, insets: insets,
-                                  onClose: { showQueue = false },
-                                  onPlayed: { tab = .playing })
+                Group {
+                    ListenTracksPanel(kind: .queue, insets: insets,
+                                      onClose: { showQueue = false },
+                                      onPlayed: { tab = .playing })
+                        .transition(.opacity)
+                }
+                .animation(.easeInOut(duration: 0.22), value: showQueue)
             }
 
             if showFavorites {
-                ListenTracksPanel(kind: .favorites, insets: insets,
-                                  onClose: { showFavorites = false },
-                                  onPlayed: { tab = .playing })
+                Group {
+                    ListenTracksPanel(kind: .favorites, insets: insets,
+                                      onClose: { showFavorites = false },
+                                      onPlayed: { tab = .playing })
+                        .transition(.opacity)
+                }
+                .animation(.easeInOut(duration: 0.22), value: showFavorites)
             }
 
             if showRecent {
-                ListenTracksPanel(kind: .recent, insets: insets,
-                                  onClose: { showRecent = false },
-                                  onPlayed: { tab = .playing })
+                Group {
+                    ListenTracksPanel(kind: .recent, insets: insets,
+                                      onClose: { showRecent = false },
+                                      onPlayed: { tab = .playing })
+                        .transition(.opacity)
+                }
+                .animation(.easeInOut(duration: 0.22), value: showRecent)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -334,9 +350,9 @@ struct ListenRootView: View {
     @ViewBuilder private var tabContent: some View {
         switch tab {
         case .home:
-            homeScroll
+            homeScroll.ktvRowIn(0)
         case .playing:
-            ListenNowPlaying(showQueue: $showQueue, onClose: { tab = .home })
+            ListenNowPlaying(showQueue: $showQueue, onClose: { tab = .home }).ktvRowIn(0)
         case .mine:
             ListenMineTab(insets: insets,
                           onOpenQueue: { showQueue = true },
@@ -350,6 +366,7 @@ struct ListenRootView: View {
                 listen.play(song, in: list)
                 tab = .playing
             }
+            .ktvRowIn(0)
         }
     }
 
@@ -417,6 +434,7 @@ struct ListenRootView: View {
                         Image(systemName: t.icon)
                             .font(.system(size: 17))
                             .foregroundColor(tab == t ? KTV.goldFlat : Color.white.opacity(0.40))
+                            .scaleEffect(tab == t ? 1.06 : 1)
                         Text(t.rawValue)
                             .font(.system(size: 10))
                             .foregroundColor(tab == t ? .white : Color.white.opacity(0.40))
@@ -429,6 +447,7 @@ struct ListenRootView: View {
                 .buttonStyle(KTVTapStyle())
             }
         }
+        .animation(.easeInOut(duration: 0.22), value: tab)
         .padding(.bottom, max(listenBottomPad(insets), 6))
         .background(KTV.panel.ignoresSafeArea(edges: .bottom))
         .overlay(
@@ -860,10 +879,11 @@ struct ListenLibraryTab: View {
                                       failed: { !errorText.isEmpty },
                                       onRefresh: { load(keyword, force: true) })
                     VStack(spacing: 6) {
-                        ForEach(songs) { song in
+                        ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
                             ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
                                 pending = song
                             }
+                            .ktvRowIn(i)
                         }
                     }
                     .padding(.horizontal, 12)
@@ -1088,10 +1108,11 @@ struct ListenMineTab: View {
                         .padding(.vertical, 8)
                 } else {
                     VStack(spacing: 6) {
-                        ForEach(listen.favorites) { song in
+                        ForEach(Array(listen.favorites.enumerated()), id: \.element.id) { i, song in
                             ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
                                 pending = song
                             }
+                            .ktvRowIn(i)
                         }
                     }
                 }
@@ -1183,10 +1204,11 @@ struct ListenMineTab: View {
                         .padding(.vertical, 8)
                 } else {
                     VStack(spacing: 6) {
-                        ForEach(sortedRecent) { song in
+                        ForEach(Array(sortedRecent.enumerated()), id: \.element.id) { i, song in
                             ListenSongRow(song: song, isCurrent: song.bvid == listen.current?.bvid) {
                                 pending = song
                             }
+                            .ktvRowIn(i)
                         }
                     }
                 }
@@ -1286,10 +1308,14 @@ struct ListenNowPlaying: View {
                                                  guard listen.duration > 1 else { return }
                                                  listen.seek(ratio: min(max(t / listen.duration, 0), 1))
                                              })
+                                .transition(.opacity)
                         } else {
                             disc(song)
+                                .id(song.bvid)
+                                .transition(.opacity)
                         }
                     }
+                    .animation(.easeInOut(duration: 0.34), value: song.bvid)
                     .frame(height: compact ? 406 : 550)
                     .contentShape(Rectangle())
                     .simultaneousGesture(
@@ -1476,6 +1502,8 @@ struct ListenNowPlaying: View {
                         .offset(x: max(0, w * CGFloat(ratio) - 6))
                 }
                 .frame(height: 16)
+                .animation(dragRatio == nil ? .linear(duration: 0.32) : .interactiveSpring(),
+                           value: ratio)
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
@@ -2099,10 +2127,11 @@ struct ListenTracksPanel: View {
                         }
                     } else {
                         VStack(spacing: 6) {
-                            ForEach(allSongs) { song in
+                            ForEach(Array(allSongs.enumerated()), id: \.element.id) { i, song in
                                 rowWrap(song, isCurrent: song.bvid == listen.current?.bvid) {
                                     rowTap(song)
                                 }
+                                .ktvRowIn(i)
                             }
                         }
                     }
