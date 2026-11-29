@@ -159,7 +159,7 @@ struct SettingsView: View {
                 }
             }
 
-            Text("K 歌模式：点歌、看画面、切伴奏、升降调，跟以前一样。\n听歌模式：另做的一套独立界面，只拉纯音频流，不出视频画面，也不带 K 歌那些控件；省流量，专门用来听歌。")
+            Text("K 歌模式：点歌、看画面、切伴奏、升降调。\n听歌模式：另做的一套独立界面，只拉纯音频流，不出视频画面，也不带 K 歌那些控件；省流量，专门用来听歌。")
                 .font(.system(size: KTV.fsBody))
                 .foregroundColor(KTV.dim)
         }
@@ -183,7 +183,7 @@ struct SettingsView: View {
                 radios(["伴奏", "原唱", "不限"], selected: store.defaultSourceType) { store.defaultSourceType = $0 }
             }
 
-            row("进入板块自动播放", detail: "开着：进 K 歌就接着唱已点列表那首，进听歌就接着放上一次那首；关着：进去先停着，等你自己点") {
+            row("自动播放", detail: "开着：进 K 歌就接着唱已点列表那首，进听歌就接着放上一次那首；关着：进去先停着，等你自己点") {
                 Toggle("", isOn: $store.autoPlayOnLaunch)
                     .labelsHidden()
                     .toggleStyle(SwitchToggleStyle(tint: KTV.accentFlat))
@@ -301,9 +301,9 @@ struct SettingsView: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(KTV.goldFlat.opacity(0.14)))
                 }
-                bullet("歌词页左滑/右滑可直接跳到手指下那一句，跳转只换播放位置，正在播放不会停")
-                bullet("新增歌词校准：按歌曲把歌词调快或调慢，步进 100ms 和 1s，可一键复位")
-                bullet("关于页去掉版本说明和历次更新列表，只保留当前版本的更新说明")
+                bullet("歌词页左滑/右滑只用来收起或展开歌词，碰到歌词不会再跳句，也不影响正在播放")
+                bullet("歌词校准的偏移会按歌曲保存，下次进这首自动恢复，不用再调")
+                bullet("设置里：这个开关改叫「自动播放」；模式说明去掉「跟以前一样」四个字")
             }
             .padding(.top, 8)
 

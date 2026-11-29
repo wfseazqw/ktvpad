@@ -1785,18 +1785,6 @@ struct ListenLyricPanel: View {
         }
         .buttonStyle(KTVTapStyle())
         .animation(.easeInOut(duration: 0.18), value: idx)
-        // 在某句歌词上左右滑：直接跳到这一句。竖滑不动它，交给外面的滚动
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 12)
-                .onEnded { v in
-                    let dx = v.translation.width
-                    let dy = v.translation.height
-                    guard abs(dx) > 36, abs(dx) > abs(dy) * 1.8 else { return }
-                    holdUntil = Date().addingTimeInterval(3)
-                    idx = line.id
-                    onSeek(line.time + offset)
-                }
-        )
     }
 
     /// 歌词校准条：快＝歌词提前出现，慢＝往后推；步进 100ms 和 1s，按歌曲记住
@@ -1843,14 +1831,28 @@ struct ListenLyricPanel: View {
 
     private func setOffset(_ v: Double) {
         offset = min(max((v * 10).rounded() / 10, -5), 5)
-        var dict = UserDefaults.standard.dictionary(forKey: offsetKey) as? [String: Double] ?? [:]
+        var dict = storedOffsets()
         if offset == 0 {
             dict.removeValue(forKey: song.bvid)
         } else {
             dict[song.bvid] = offset
         }
-        UserDefaults.standard.set(dict, forKey: offsetKey)
+        saveOffsets(dict)
         idx = index(at: progress)
+    }
+
+    /// 校准值存成 JSON 字符串：直接拿 dictionary(forKey:) 取出来是 NSNumber，强转 Double 会失败
+    private func storedOffsets() -> [String: Double] {
+        guard let s = UserDefaults.standard.string(forKey: offsetKey),
+              let data = s.data(using: .utf8),
+              let v = try? JSONDecoder().decode([String: Double].self, from: data) else { return [:] }
+        return v
+    }
+
+    private func saveOffsets(_ v: [String: Double]) {
+        guard let data = try? JSONEncoder().encode(v),
+              let s = String(data: data, encoding: .utf8) else { return }
+        UserDefaults.standard.set(s, forKey: offsetKey)
     }
 
     private func tip(_ t: String) -> some View {
@@ -1884,8 +1886,7 @@ struct ListenLyricPanel: View {
 
     private func reload() {
         // 每首歌自己记一份歌词校准
-        let dict = UserDefaults.standard.dictionary(forKey: offsetKey) as? [String: Double] ?? [:]
-        offset = dict[song.bvid] ?? 0
+        offset = storedOffsets()[song.bvid] ?? 0
         guard let rid = ListenSource.shared.rid(of: song.bvid) else {
             lines = []; loading = false; loadedRid = ""; idx = -1
             return
