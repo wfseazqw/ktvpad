@@ -57,6 +57,10 @@ final class ListenStore: ObservableObject {
     /// 播放列表和当前第几首：退出 App 再进来要能接着用，不能一退就清空
     private let queueKey = "ktv.listen.queue"
     private let idxKey = "ktv.listen.index"
+    /// 每首歌听到第几秒：按 bvid 存，退出前进来的话能接着听
+    private let posKey = "ktv.listen.position"
+    private var positions: [String: Double] = [:]
+    private var lastPosSave = Date.distantPast
     /// 队列一有变化就存一次
     private var queueSaver: AnyCancellable?
     private var playToken = UUID()
@@ -70,12 +74,50 @@ final class ListenStore: ObservableObject {
         return queue[index]
     }
 
+    /// 当前这首上次听到第几秒（没记录是 0）
+    var savedAt: Double {
+        guard let s = current else { return 0 }
+        return positions[s.bvid] ?? 0
+    }
+
+    /// 有超过 5 秒的进度才算“可以接着听”
+    var hasResume: Bool { savedAt > 5 }
+
+    static func timeText(_ s: Double) -> String {
+        let t = Int(max(0, s))
+        return String(format: "%d:%02d", t / 60, t % 60)
+    }
+
+    func clearSavedForCurrent() {
+        guard let s = current else { return }
+        positions.removeValue(forKey: s.bvid)
+        flushPositions()
+    }
+
+    /// 接着听：从存下来的位置起播
+    func resumeCurrent() {
+        playCurrent(startAt: savedAt)
+    }
+
+    private func flushPositions() {
+        UserDefaults.standard.set(positions, forKey: posKey)
+    }
+
+    /// 播放中每 5 秒记一次位置，别一秒一写盘
+    private func savePositionTick(_ cur: Double) {
+        guard let s = current, cur > 0 else { return }
+        guard Date().timeIntervalSince(lastPosSave) > 5 else { return }
+        lastPosSave = Date()
+        positions[s.bvid] = cur
+        flushPositions()
+    }
+
     /// 进了听歌（2 号楼）之后：按设置里的「自动播放」开关决定要不要接着放
     func autoPlayOnEntering() {
         guard UserDefaults.standard.bool(forKey: "autoPlayOnLaunch") else { return }
         if let song = current {
-            // 刚才在另一栋楼，这边被我停过：接着放这首
-            play(song, in: queue)
+            // 刚才在另一栋楼，这边被我停过：接着放这首（有进度就从进度起）
+            play(song, in: queue, startAt: savedAt)
             return
         }
         guard let last = recent.first else { return }
@@ -83,6 +125,9 @@ final class ListenStore: ObservableObject {
     }
 
     init() {
+        if let raw = UserDefaults.standard.dictionary(forKey: posKey) {
+            positions = raw.compactMapValues { ($0 as? NSNumber)?.doubleValue }
+        }
         // 2 号楼只留自己的歌：早期版本存下来的 B 站条目（几十上百分的长音频）/ 伴奏一律清掉，
         // 免得从“最近播放”“我的收藏”又混回 1 号楼的歌源
         recent = ListenStore.loadRecent().filter { ListenSource.shared.isMine($0.bvid) }
@@ -110,6 +155,7 @@ final class ListenStore: ObservableObject {
             guard let self = self else { return }
             self.progress = cur
             if dur > 0.5 { self.duration = dur }
+            self.savePositionTick(cur)
         }
         player.onEnded = { [weak self] in self?.advanceAuto() }
         player.onFailed = { [weak self] msg in self?.handlePlaybackFailure(msg) }
@@ -118,7 +164,7 @@ final class ListenStore: ObservableObject {
     // MARK: - 播放
 
     /// 在某一份列表里点某一首：整份列表成为播放队列
-    func play(_ song: Song, in list: [Song]? = nil) {
+    func play(_ song: Song, in list: [Song]? = nil, startAt: Double = 0) {
         skipGuard = 0
         if let list = list, let i = list.firstIndex(where: { $0.id == song.id }) {
             queue = list
@@ -129,7 +175,7 @@ final class ListenStore: ObservableObject {
             queue = [song]
             index = 0
         }
-        playCurrent()
+        playCurrent(startAt: startAt)
     }
 
     /// 点列表里的某一首：只把这一首放进队列（已有的队列不动），并切到它播
@@ -252,7 +298,7 @@ final class ListenStore: ObservableObject {
         // 没有载入的音频（刚启动恢复列表 / 切走的路上被停过）：重新取流播这一首
         if !player.hasItem {
             guard current != nil else { return }
-            playCurrent()
+            playCurrent(startAt: savedAt)
             return
         }
         if player.isPlaying {
@@ -284,12 +330,16 @@ final class ListenStore: ObservableObject {
     func suspend() {
         // 还在路上的取流请求作废，免得跑到另一栋楼里突然开声
         playToken = UUID()
+        if player.hasItem, progress > 1, let s = current {
+            positions[s.bvid] = progress
+            flushPositions()
+        }
         player.pause()
         isPlaying = false
         loading = false
     }
 
-    private func playCurrent() {
+    private func playCurrent(startAt: Double = 0) {
         guard let song = current else { return }
         let token = UUID()
         playToken = token
@@ -314,6 +364,7 @@ final class ListenStore: ObservableObject {
                     self.loading = false
                     self.status = ""
                     self.skipGuard = 0
+                    self.seekAfterLoad(startAt)
                     KTVLog.add("listen: 听歌源直连播放 \(song.bvid)")
                 } else {
                     let info = try await BiliService.shared.audioTrack(for: song.bvid)
@@ -323,6 +374,7 @@ final class ListenStore: ObservableObject {
                     self.isPlaying = true
                     self.loading = false
                     self.status = ""
+                    self.seekAfterLoad(startAt)
                     KTVLog.add("listen: 直连播放 \(song.bvid)")
                 }
             } catch {
@@ -341,6 +393,14 @@ final class ListenStore: ObservableObject {
                 KTVLog.add("listen: 取音频失败 \(song.bvid) \(error.localizedDescription)")
             }
         }
+    }
+
+    /// 取到音频开播以后，把进度拨到上次停的地方（太靠前就不折腾了）
+    private func seekAfterLoad(_ startAt: Double) {
+        guard startAt > 5 else { return }
+        player.seek(to: startAt)
+        progress = startAt
+        status = "从上次 \(ListenStore.timeText(startAt)) 接着放"
     }
 
     /// 直连那条 DASH 音频放不动时，退一步：把音轨下到本地再播

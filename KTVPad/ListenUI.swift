@@ -11,15 +11,16 @@ struct AppRootView: View {
 
     /// 本次启动有没有选过（每次启动都要选一次，不记忆上次）
     @State private var entered = false
+    /// 换模式时才播滑动转场；刚从入口页进来这次不播
+    @State private var switchReady = false
 
     var body: some View {
         ZStack {
             if entered {
-                if store.listenMode {
-                    ListenRootView()
-                } else {
-                    RootView()
-                }
+                ModeSwitchHost(ready: $switchReady)
+                    .onAppear {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.40) { switchReady = true }
+                    }
             } else {
                 ModeGateView { listen in
                     store.listenMode = listen
@@ -33,6 +34,25 @@ struct AppRootView: View {
                 }
             }
         }
+    }
+}
+
+/// 两栋楼之间换模式：K 歌在左、听歌在右，换过去就往那边推一屏
+private struct ModeSwitchHost: View {
+    @EnvironmentObject var store: QueueStore
+    @Binding var ready: Bool
+
+    var body: some View {
+        Group {
+            if store.listenMode {
+                ListenRootView()
+                    .transition(.move(edge: .trailing))
+            } else {
+                RootView()
+                    .transition(.move(edge: .leading))
+            }
+        }
+        .animation(ready ? .easeInOut(duration: 0.32) : nil, value: store.listenMode)
     }
 }
 
@@ -202,6 +222,13 @@ struct ListenRootView: View {
     @State private var showFavorites = false
     @State private var showRecent = false
     @State private var insets = EdgeInsets()
+    /// 最近搜过的词：只留 6 个，存在本机
+    @State private var history: [String] = UserDefaults.standard.stringArray(forKey: "ktv.listen.searchHistory") ?? []
+    /// 进听歌时问一次“接着听还是从头”，一次启动只问一次
+    @State private var askResume = false
+    @State private var askTitle = ""
+    @State private var askAt = ""
+    @State private var askedResume = false
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -211,6 +238,17 @@ struct ListenRootView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             VStack(spacing: 8) {
+                if tab == .home {
+                    // 搜歌的框钉在顶部，滚动时不跟着走
+                    VStack(spacing: 8) {
+                        header
+                        searchBox
+                        historyChips
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, listenTopPad(insets) + 6)
+                    .padding(.bottom, 6)
+                }
                 tabContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if tab != .playing {
@@ -257,7 +295,10 @@ struct ListenRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(KTVBackdrop())
-        .onAppear { refreshInsets() }
+        .onAppear {
+            refreshInsets()
+            checkResume()
+        }
         .onChange(of: showSettings) { open in
             if !open { refreshInsets() }
         }
@@ -270,6 +311,22 @@ struct ListenRootView: View {
                 .environmentObject(store)
                 .preferredColorScheme(.dark)
         }
+        .alert("接着听还是从头？", isPresented: $askResume) {
+            Button("从头开始") { listen.clearSavedForCurrent() }
+            Button("接着听") { listen.resumeCurrent() }
+        } message: {
+            Text("《\(askTitle)》上次停在 \(askAt)，点播放会从这里接着放。")
+        }
+    }
+
+    /// 进听歌时看一眼上次停的位置：没在放着、又存着进度，就问一句
+    private func checkResume() {
+        guard !askedResume, !listen.isPlaying, !listen.loading, listen.hasResume else { return }
+        askedResume = true
+        askTitle = listen.current?.title ?? ""
+        askAt = ListenStore.timeText(listen.savedAt)
+        // 转场还没站稳就弹窗会很突兀，等半秒
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { askResume = true }
     }
 
     // MARK: 板块切换
@@ -299,8 +356,6 @@ struct ListenRootView: View {
     private var homeScroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                header
-                searchBox
                 chips
                 recommendRow
                 rankBlock
@@ -313,10 +368,45 @@ struct ListenRootView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, listenTopPad(insets) + 8)
+            .padding(.top, 4)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// 最近搜过的词条；没有就不占位置
+    private var historyChips: some View {
+        Group {
+            if !history.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Text("最近搜过")
+                            .font(.system(size: KTV.fsAux))
+                            .foregroundColor(KTV.dim)
+                        ForEach(history, id: \.self) { w in
+                            Button { openList(w) } label: {
+                                Text(w)
+                                    .font(.system(size: KTV.fsAux))
+                                    .foregroundColor(.white.opacity(0.62))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Capsule().fill(Color.white.opacity(0.055)))
+                            }
+                            .buttonStyle(KTVTapStyle())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func recordHistory(_ k: String) {
+        var list = history
+        list.removeAll { $0 == k }
+        list.insert(k, at: 0)
+        if list.count > 6 { list = Array(list.prefix(6)) }
+        history = list
+        UserDefaults.standard.set(list, forKey: "ktv.listen.searchHistory")
     }
 
     private var tabBar: some View {
@@ -617,6 +707,7 @@ struct ListenRootView: View {
     private func submit() {
         let k = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
+        recordHistory(k)
         openList(k)
     }
 

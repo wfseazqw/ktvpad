@@ -41,6 +41,37 @@ struct KTVTapStyle: ButtonStyle {
     }
 }
 
+/// 屏幕左边缘往右滑 = 回上一页
+struct KTVEdgeBack: ViewModifier {
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .leading) {
+            HStack(spacing: 0) {
+                Rectangle()
+                    .fill(Color.white.opacity(0.001))
+                    .frame(width: 18)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 18)
+                            .onEnded { v in
+                                if v.translation.width > 70, abs(v.translation.height) < 110 {
+                                    action()
+                                }
+                            }
+                    )
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+extension View {
+    func ktvEdgeBack(_ action: @escaping () -> Void) -> some View {
+        modifier(KTVEdgeBack(action: action))
+    }
+}
+
 /// 页面底色：纯色大块容易发闷，叠一层极淡的径向光
 struct KTVBackdrop: View {
     var body: some View {
@@ -408,6 +439,22 @@ struct FeedResultView: View {
                         Text(feed.errorText ?? "没有结果")
                             .font(.system(size: 15))
                             .foregroundColor(KTV.dim)
+                            .multilineTextAlignment(.center)
+                        if feed.errorText != nil {
+                            Button { feed.refresh() } label: {
+                                Text("重试")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 8)
+                                    .background(Capsule().fill(KTV.cardHi))
+                            }
+                            .buttonStyle(KTVTapStyle())
+                        } else {
+                            Text("换个关键词，或者回首页点个歌单")
+                                .font(.system(size: 12))
+                                .foregroundColor(KTV.dim)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 120)
@@ -431,6 +478,7 @@ struct FeedResultView: View {
             .padding(.bottom, 12)
         }
         .background(KTVBackdrop())
+        .ktvEdgeBack { onBack() }
     }
 }
 
@@ -1182,11 +1230,24 @@ struct RankBlock: View {
             }
 
             if feed.songs.isEmpty {
-                Text(feed.isLoading ? "「\(title)」加载中…" : "「\(title)」" + (feed.errorText ?? "暂无数据"))
-                    .font(.system(size: 13))
-                    .foregroundColor(KTV.dim)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(feed.isLoading ? "「\(title)」加载中…" : "「\(title)」" + (feed.errorText ?? "暂无数据"))
+                        .font(.system(size: 13))
+                        .foregroundColor(KTV.dim)
+                    if !feed.isLoading && feed.errorText != nil {
+                        Button { feed.refresh() } label: {
+                            Text("重试")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(Capsule().fill(KTV.cardHi))
+                        }
+                        .buttonStyle(KTVTapStyle())
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 6)
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(feed.songs.prefix(5).enumerated()), id: \.element.id) { idx, song in
@@ -1265,10 +1326,23 @@ struct RankBlock: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 if feed.songs.isEmpty {
-                    Text(feed.isLoading ? "「\(title)」加载中…" : "「\(title)」" + (feed.errorText ?? "暂无数据"))
-                        .font(.system(size: 13))
-                        .foregroundColor(KTV.dim)
-                        .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(feed.isLoading ? "「\(title)」加载中…" : "「\(title)」" + (feed.errorText ?? "暂无数据"))
+                            .font(.system(size: 13))
+                            .foregroundColor(KTV.dim)
+                        if !feed.isLoading && feed.errorText != nil {
+                            Button { feed.refresh() } label: {
+                                Text("重试")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 6)
+                                    .background(Capsule().fill(KTV.cardHi))
+                            }
+                            .buttonStyle(KTVTapStyle())
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
                 } else {
                     // 列数跟着可用宽度走：横屏 4 列、竖屏 2–3 列，格子里文字都放得下
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 215), spacing: 14, alignment: .leading)], spacing: 8) {

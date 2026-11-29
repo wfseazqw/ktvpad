@@ -106,6 +106,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(KTV.panel)
+        .ktvEdgeBack { dismiss() }
     }
 
     @ViewBuilder private var sectionContent: some View {
