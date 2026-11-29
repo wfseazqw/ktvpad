@@ -618,55 +618,65 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
         return self
     }
 
-    /// 1.12.50：把盖在自己头上、和自己重叠的纯绘制层（`_UIGraphicsView`）关掉交互，让触摸落到横幅身上。
-    /// 只处理“排在自己上方、不是自己的祖先、在窗口里和自己有重叠”的这一类视图，按钮、列表、祖先一概不碰。
-    private func unmaskOverlays() -> Int {
-        guard window != nil else { return 0 }
-        let mine = convert(bounds, to: nil)
-        var cleared = 0
-        var child: UIView = self
-        var up: UIView? = superview
-        while let p = up {
-            if let ci = p.subviews.firstIndex(of: child) {
-                for sib in p.subviews where sib !== child {
-                    guard let si = p.subviews.firstIndex(of: sib), si > ci else { continue }
-                    guard sib.isUserInteractionEnabled, !sib.isHidden, sib.alpha > 0.01 else { continue }
-                    guard String(describing: type(of: sib)).contains("UIGraphicsView") else { continue }
-                    let r = sib.convert(sib.bounds, to: nil)
-                    guard !r.isEmpty, r.intersects(mine) else { continue }
-                    sib.isUserInteractionEnabled = false
-                    cleared += 1
+    /// 1.12.51：把挡在横幅上方的纯绘制层（`_UIGraphicsView`）关掉交互，让触摸落到横幅身上。
+    /// 1.12.50 只查了直接兄弟层，漏了被 `_UIInheritedView` 包着的那个，所以 mask 一直是 0；
+    /// 现在从窗口整棵树往下找，只关“不是自己、不是自己的子视图、不是自己的祖先、在窗口里和自己重叠”的那一类。
+    private func unmaskOverlays(mine: CGRect) -> Int {
+        guard let win = window else { return 0 }
+        return disableDrawingLayers(in: win, mine: mine, depth: 0)
+    }
+
+    private func disableDrawingLayers(in v: UIView, mine: CGRect, depth: Int) -> Int {
+        guard depth <= 14 else { return 0 }
+        var n = 0
+        for sub in v.subviews {
+            if sub === self || sub.isDescendant(of: self) { continue }   // 自己和自己的子树
+            let isAnc = isDescendant(of: sub)                            // 祖先不能关，但里面可能还藏着
+            if !isAnc, String(describing: type(of: sub)).contains("UIGraphicsView") {
+                guard sub.isUserInteractionEnabled, !sub.isHidden, sub.alpha > 0.02 else { continue }
+                let r = sub.convert(sub.bounds, to: nil)
+                if !r.isEmpty, r.intersects(mine) {
+                    sub.isUserInteractionEnabled = false
+                    n += 1
                 }
+                continue
             }
-            child = p
-            up = p.superview
+            n += disableDrawingLayers(in: sub, mine: mine, depth: depth + 1)
         }
-        return cleared
+        return n
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if window != nil {
-            let r = convert(bounds, to: nil)
-            KTVProbe.pagerRect = r
-            let cleared = KTVProbe.showInfo ? unmaskOverlays() : 0
-            if KTVProbe.showInfo {
-                var hitName = "-"
-                if let win = window,
-                   let h = win.hitTest(CGPoint(x: r.midX, y: r.midY), with: nil) {
-                    let hr = h.convert(h.bounds, to: nil)
-                    hitName = String(format: "%@(%.0f,%.0f,%.0f,%.0f) sup=%@ anc=%d gs=%d",
-                                     String(String(describing: type(of: h)).prefix(20)),
-                                     hr.origin.x, hr.origin.y, hr.width, hr.height,
-                                     String(String(describing: type(of: h.superview ?? h)).prefix(20)),
-                                     isDescendant(of: h) ? 1 : 0,
-                                     h.gestureRecognizers?.count ?? 0)
-                }
-                KTVProbe.pagerInfo = String(format: "self %.0f×%.0f rect(%.0f,%.0f,%.0f,%.0f) hit=%@ mask=%d",
-                                            bounds.width, bounds.height,
-                                            r.origin.x, r.origin.y, r.width, r.height, hitName, cleared)
-            }
+        guard window != nil else { return }
+        let r = convert(bounds, to: nil)
+        KTVProbe.pagerRect = r
+
+        func centerHit() -> UIView? {
+            guard let win = window else { return nil }
+            return win.hitTest(CGPoint(x: r.midX, y: r.midY), with: nil)
         }
+
+        // 只有“卡片正中的触摸没落在自己身上”时才去找挡路的绘制层，正常的地方一动不动
+        var cleared = 0
+        if let h = centerHit(), h !== self, !h.isDescendant(of: self), !isDescendant(of: h) {
+            cleared = unmaskOverlays(mine: r)
+        }
+
+        guard KTVProbe.showInfo else { return }
+        var hitName = "-"
+        if let h = centerHit() {
+            let hr = h.convert(h.bounds, to: nil)
+            hitName = String(format: "%@(%.0f,%.0f,%.0f,%.0f) sup=%@ anc=%d gs=%d",
+                             String(String(describing: type(of: h)).prefix(20)),
+                             hr.origin.x, hr.origin.y, hr.width, hr.height,
+                             String(String(describing: type(of: h.superview ?? h)).prefix(20)),
+                             isDescendant(of: h) ? 1 : 0,
+                             h.gestureRecognizers?.count ?? 0)
+        }
+        KTVProbe.pagerInfo = String(format: "self %.0f×%.0f rect(%.0f,%.0f,%.0f,%.0f) hit=%@ mask=%d",
+                                    bounds.width, bounds.height,
+                                    r.origin.x, r.origin.y, r.width, r.height, hitName, cleared)
     }
 
     override func didMoveToWindow() {
