@@ -301,6 +301,8 @@ struct SettingsView: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(KTV.goldFlat.opacity(0.14)))
                 }
+                bullet("K 歌 ↔ 听歌换模式改成两页一起整屏平移（以前只有新页面从右边盖上来，看着不齐）")
+                bullet("播放页没有歌时，“还没有在放的歌”改成居中；tab 栏上方那条多余的窄边去掉")
                 bullet("底部「迷你播放条 + tab 栏」钉在屏幕最底部，首页 / 播放 / 我的三页位置完全一致")
                 bullet("播放页整列按实际可用高度排布，不再超出屏幕被上下各摊一半（整页不再被拉伸）")
                 bullet("歌词面板的底边往下延伸 55pt，展开整页歌词时下边不再空一条，面板也不会压到歌名")

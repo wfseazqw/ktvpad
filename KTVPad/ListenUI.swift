@@ -101,19 +101,20 @@ struct AppRootView: View {
 }
 
 /// 两栋楼之间换模式：K 歌在左、听歌在右，换过去就往那边推一屏
+/// 两个页面同时挂在树上、各自整体平移，任何一帧都是两边一起动；以前只让新页面从右边盖上来，
+/// 旧页面留在原地慢慢淡掉，看起来就是“没有整屏左移、不整齐”
 private struct ModeSwitchHost: View {
     @EnvironmentObject var store: QueueStore
     @Binding var ready: Bool
 
+    private var screenW: CGFloat { UIScreen.main.bounds.width }
+
     var body: some View {
-        Group {
-            if store.listenMode {
-                ListenRootView()
-                    .transition(.move(edge: .trailing))
-            } else {
-                RootView()
-                    .transition(.move(edge: .leading))
-            }
+        ZStack {
+            RootView()
+                .offset(x: store.listenMode ? -screenW : 0)
+            ListenRootView()
+                .offset(x: store.listenMode ? 0 : screenW)
         }
         .animation(ready ? .easeInOut(duration: 0.32) : nil, value: store.listenMode)
     }
@@ -352,7 +353,8 @@ struct ListenRootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             // 上边这列只留到“底部两条 + 间距”为止：内容再高也在自己里面收，不许把 tab 栏顶出去
-            .padding(.bottom, bottomBarH + 8)
+            // 播放页底下没有迷你播放条，就不留那 8pt，免得 tab 栏上方多露出细窄一条
+            .padding(.bottom, tab == .playing ? bottomBarH : bottomBarH + 8)
 
             // 迷你播放条 + tab 栏：钉在屏幕最底下，首页 / 播放 / 我的三页永远同一位置
             VStack(spacing: 8) {
@@ -1466,9 +1468,11 @@ struct ListenNowPlaying: View {
                                 .font(.system(size: 13))
                                 .foregroundColor(KTV.dim)
                         }
-                        .frame(maxHeight: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
+                // 整列铺满宽度（不放歌时的提示才会居中，不再是贴着左边）
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 22)
                 .padding(.top, topPad)
             }
