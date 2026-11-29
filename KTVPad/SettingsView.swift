@@ -301,7 +301,7 @@ struct SettingsView: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(KTV.goldFlat.opacity(0.14)))
                 }
-                bullet("唱片下两句歌词按 4 倍放大，换句时旧句上滚淡出、新句下方滚入；歌词页按 3 倍放大，当前句也用金色")
+                bullet("唱片下两句歌词改 2 倍、歌词页改 1.5 倍，保留上滚淡出／下方滚入的换句动画，当前句金色")
                 bullet("修掉歌词页左右滑时误跳句的问题：滑动只收起/展开歌词，只有轻点一句才会跳过去")
             }
             .padding(.top, 8)

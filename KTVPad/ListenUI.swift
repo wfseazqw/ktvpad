@@ -1373,7 +1373,7 @@ struct ListenNowPlaying: View {
                             ListenLyricPanel(song: song,
                                              progress: listen.progress,
                                              duration: listen.duration,
-                                             height: compact ? 366 : 424,
+                                             height: compact ? 396 : 484,
                                              onSeek: { t in
                                                  guard listen.duration > 1 else { return }
                                                  listen.seek(ratio: min(max(t / listen.duration, 0), 1))
@@ -1387,7 +1387,7 @@ struct ListenNowPlaying: View {
                     }
                     .animation(.easeInOut(duration: 0.34), value: song.bvid)
                     .animation(.easeInOut(duration: 0.30), value: showLyrics)
-                    .frame(height: compact ? 380 : 440)
+                    .frame(height: compact ? 406 : 500)
                     .contentShape(Rectangle())
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 20)
@@ -1455,13 +1455,13 @@ struct ListenNowPlaying: View {
         let nxt: LyricLine? = (i + 1 >= 0 && i + 1 < previewLines.count) ? previewLines[i + 1] : nil
         return VStack(spacing: 4) {
             rollText(cur?.text ?? (previewLines.isEmpty ? "" : "…"),
-                     size: compact ? 34 : 56, weight: .semibold,
+                     size: 28, weight: .semibold,
                      color: KTV.goldFlat, key: cur?.id ?? -1)
             rollText(nxt?.text ?? " ",
-                     size: compact ? 28 : 48, weight: .regular,
+                     size: 24, weight: .regular,
                      color: .white.opacity(0.52), key: nxt?.id ?? -99)
         }
-        .frame(height: compact ? 92 : 148)
+        .frame(height: 74)
         .padding(.horizontal, 6)
         // 翻到歌词那一面时收起，避免和整页歌词重复
         .opacity(showLyrics ? 0 : 1)
@@ -1791,11 +1791,11 @@ struct ListenLyricPanel: View {
     /// 歌词校准：正值＝歌词整体往后推（看着“慢”），按歌曲记住
     @State private var offset: Double = 0
 
-    /// 歌词字号：iPad 放大 3 倍；手机屏窄，按 1.9 倍
+    /// 歌词字号：放大 1.5 倍
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
-    private var lyricScale: CGFloat { compact ? 1.9 : 3.0 }
-    private var transScale: CGFloat { compact ? 1.4 : 2.0 }
+    private var lyricScale: CGFloat { 1.5 }
+    private var transScale: CGFloat { 1.1 }
 
     private let offsetKey = "ktv.lyric.offset"
 
