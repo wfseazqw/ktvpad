@@ -45,16 +45,41 @@ struct ModeGateView: View {
 
     var body: some View {
         ZStack {
-            KTV.bg.ignoresSafeArea()
+            // 背景：音乐元素暗底图（黑胶 / 留声机 / 音柱），上下各压一层黑，保证标题和卡片上的字够清楚
+            Color.clear
+                .overlay(
+                    Image("mode_bg")
+                        .resizable()
+                        .scaledToFill()
+                )
+                .clipped()
+                .ignoresSafeArea()
 
-            VStack(spacing: compact ? 26 : 34) {
-                VStack(spacing: 6) {
+            LinearGradient(colors: [Color.black.opacity(0.58),
+                                    Color.black.opacity(0.22),
+                                    Color.black.opacity(0.72)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+
+            VStack(spacing: compact ? 28 : 38) {
+                VStack(spacing: 10) {
                     Text("随心K")
-                        .font(.system(size: 30, weight: .heavy))
+                        .font(.system(size: compact ? 34 : 40, weight: .heavy))
+                        .tracking(3)
                         .foregroundColor(.white)
-                    Text("先选一个模式")
-                        .font(.system(size: 12))
-                        .foregroundColor(KTV.dim)
+                        .shadow(color: .black.opacity(0.55), radius: 10, y: 2)
+                    HStack(spacing: 10) {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.16))
+                            .frame(width: 28, height: 1)
+                        Text("先选一个模式")
+                            .font(.system(size: 11, weight: .medium))
+                            .tracking(4)
+                            .foregroundColor(.white.opacity(0.5))
+                        Rectangle()
+                            .fill(Color.white.opacity(0.16))
+                            .frame(width: 28, height: 1)
+                    }
                 }
 
                 HStack(spacing: 14) {
@@ -71,42 +96,53 @@ struct ModeGateView: View {
 
                 Text("进去之后，顶部按钮随时能切到另一个模式")
                     .font(.system(size: 10))
-                    .foregroundColor(.white.opacity(0.35))
+                    .tracking(0.5)
+                    .foregroundColor(.white.opacity(0.32))
                     .multilineTextAlignment(.center)
             }
             .padding(.horizontal, 24)
+            .padding(.bottom, 10)
         }
     }
 
     private func card(title: String, note: String, icon: String,
                       accent: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: compact ? 10 : 14) {
-                Image(systemName: icon)
-                    .font(.system(size: compact ? 30 : 34, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(height: compact ? 34 : 40)
-                VStack(spacing: 5) {
+            VStack(spacing: compact ? 12 : 16) {
+                ZStack {
+                    Circle()
+                        .fill(accent ? Color.white.opacity(0.18) : Color.white.opacity(0.07))
+                        .frame(width: compact ? 54 : 62, height: compact ? 54 : 62)
+                    Image(systemName: icon)
+                        .font(.system(size: compact ? 26 : 30, weight: .semibold))
+                        .foregroundColor(.white)
+                }
+                VStack(spacing: 6) {
                     Text(title)
                         .font(.system(size: compact ? 26 : 30, weight: .heavy))
                         .foregroundColor(.white)
                     Text(note)
                         .font(.system(size: 10))
-                        .foregroundColor(.white.opacity(0.55))
+                        .foregroundColor(.white.opacity(accent ? 0.72 : 0.5))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, compact ? 26 : 34)
+            .padding(.vertical, compact ? 24 : 32)
             .background(
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(accent ? AnyShapeStyle(KTV.accent) : AnyShapeStyle(Color.white.opacity(0.06)))
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(accent ? AnyShapeStyle(KTV.accent)
+                                 : AnyShapeStyle(Color.white.opacity(0.055)))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(Color.white.opacity(accent ? 0.0 : 0.08), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(accent ? AnyShapeStyle(Color.white.opacity(0.26))
+                                   : AnyShapeStyle(Color(red: 0.85, green: 0.71, blue: 0.47).opacity(0.30)),
+                            lineWidth: 1)
             )
+            .shadow(color: accent ? KTV.accentFlat.opacity(0.38) : Color.black.opacity(0.55),
+                    radius: accent ? 18 : 12, x: 0, y: compact ? 8 : 12)
         }
         .buttonStyle(.plain)
     }
