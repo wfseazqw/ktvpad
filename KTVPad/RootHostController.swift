@@ -7,6 +7,10 @@ import UIKit
 /// 窗口级手势闸门和触摸探针都靠它判断“这一下到底有没有落在横幅上”。
 enum KTVProbe {
     static var pagerRect: CGRect = .zero
+    /// 1.12.48：临时测量条的内容（横幅自身尺寸 / 窗口矩形 / 中心点命中的视图）。
+    /// 量完“横屏只剩顶上一条能滑”就删掉这条显示，把 showInfo 改回 false。
+    static var pagerInfo: String = ""
+    static var showInfo: Bool = true
 }
 
 /// 带触摸落点探针的窗口。

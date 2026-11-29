@@ -491,6 +491,18 @@ struct RecommendView: View {
                             index: $bannerIndex,
                             onSelect: { onRun($0.keyword) })
                     .frame(width: vw, height: cardHeight)
+                    .overlay(alignment: .topLeading) {
+                        // 1.12.48：临时测量条，量完就删
+                        if KTVProbe.showInfo {
+                            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                                Text(KTVProbe.pagerInfo)
+                                    .font(.system(size: 9))
+                                    .foregroundColor(.yellow)
+                                    .padding(3)
+                                    .background(Color.black.opacity(0.6))
+                            }
+                        }
+                    }
                     .overlay(alignment: .leading) {
                         if !compact { arrow(-1) }
                     }
@@ -605,7 +617,18 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         if window != nil {
-            KTVProbe.pagerRect = convert(bounds, to: nil)
+            let r = convert(bounds, to: nil)
+            KTVProbe.pagerRect = r
+            if KTVProbe.showInfo {
+                var hitName = "-"
+                if let win = window,
+                   let h = win.hitTest(CGPoint(x: r.midX, y: r.midY), with: nil) {
+                    hitName = String(String(describing: type(of: h)).prefix(19))
+                }
+                KTVProbe.pagerInfo = String(format: "self %.0f×%.0f rect(%.0f,%.0f,%.0f,%.0f) hit=%@",
+                                            bounds.width, bounds.height,
+                                            r.origin.x, r.origin.y, r.width, r.height, hitName)
+            }
         }
     }
 
@@ -662,6 +685,7 @@ private struct BannerPager: UIViewRepresentable {
         var parent: BannerPager
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         var lastHitLog: TimeInterval = 0
+        weak var pagerRef: PagerScrollView?
         /// 托管内容的“渲染输入”指纹：只有它变了才重建 SwiftUI 内容。
         /// 否则每来一次 updateUIView（比如页码、圆点变化）都要把整块 1740×158 的卡片树重新构建一遍，
         /// 那一下就是手指滑到一半顿住的直接原因。
@@ -717,8 +741,62 @@ private struct BannerPager: UIViewRepresentable {
 
         // MARK: 拖动 → 页码
 
+        /// 1.12.48：方向闸门。
+        /// 横幅的横向滚动和外层列表的竖向滚动被系统允许同时识别，手指略斜就两边都动。
+        /// 拖动期间每帧读一次手指位移，6pt 时定死这一下的方向：横向占优就把外层的竖向钉住，
+        /// 竖向占优就把横幅的横向钉住，抬手恢复。
+        private var axisTicker: CADisplayLink?
+        private var axis: Int = 0            // 0 未定 / 1 横向 / 2 竖向
+        private weak var outerScroll: UIScrollView?
+        private var outerAnchorY: CGFloat = 0
+        private var innerAnchorX: CGFloat = 0
+
+        /// 从横幅往父视图链上找外层的竖向滚动视图（不再用窗口 hitTest，那条链在 iPad 上不可靠）
+        private func findOuterScroll(_ sv: UIScrollView) -> UIScrollView? {
+            var v: UIView? = sv.superview
+            while let cur = v {
+                if let o = cur as? UIScrollView, o !== sv,
+                   o.contentSize.height > o.bounds.height + 1 {
+                    return o
+                }
+                v = cur.superview
+            }
+            return nil
+        }
+
         func scrollViewWillBeginDragging(_ sv: UIScrollView) {
             (sv as? PagerScrollView)?.beginManualDrag()
+            axis = 0
+            innerAnchorX = sv.contentOffset.x
+            outerScroll = findOuterScroll(sv)
+            outerAnchorY = outerScroll?.contentOffset.y ?? 0
+            axisTicker?.invalidate()
+            let link = CADisplayLink(target: self, selector: #selector(tickAxis))
+            link.add(to: .main, forMode: .common)
+            axisTicker = link
+        }
+
+        @objc private func tickAxis() {
+            guard let sv = pagerRef else { stopAxisGate(); return }
+            let tr = sv.panGestureRecognizer.translation(in: sv)
+            if axis == 0, max(abs(tr.x), abs(tr.y)) >= 6 {
+                axis = abs(tr.x) >= abs(tr.y) ? 1 : 2
+            }
+            if axis == 1, let o = outerScroll, abs(o.contentOffset.y - outerAnchorY) > 0.5 {
+                o.setContentOffset(CGPoint(x: o.contentOffset.x, y: outerAnchorY), animated: false)
+            } else if axis == 2, abs(sv.contentOffset.x - innerAnchorX) > 0.5 {
+                sv.setContentOffset(CGPoint(x: innerAnchorX, y: sv.contentOffset.y), animated: false)
+            }
+            if sv.panGestureRecognizer.state == .ended || sv.panGestureRecognizer.state == .cancelled {
+                stopAxisGate()
+            }
+        }
+
+        private func stopAxisGate() {
+            axisTicker?.invalidate()
+            axisTicker = nil
+            axis = 0
+            outerScroll = nil
         }
 
         /// 按“卡片宽度 + 间距”对准页，而不是按容器宽度（isPagingEnabled 是按容器宽，会错位）
@@ -744,6 +822,7 @@ private struct BannerPager: UIViewRepresentable {
 
         private func finishDrag(_ sv: UIScrollView) {
             (sv as? PagerScrollView)?.endManualDrag()
+            stopAxisGate()
             syncIndex(sv)
         }
 
@@ -786,6 +865,7 @@ private struct BannerPager: UIViewRepresentable {
         sv.alwaysBounceHorizontal = true
         sv.decelerationRate = .fast
         sv.delegate = c
+        c.pagerRef = sv
         syncGeometry(sv, c)
 
         sv.onHit = { [weak c] p in
