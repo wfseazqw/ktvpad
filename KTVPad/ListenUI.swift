@@ -41,6 +41,8 @@ struct ModeGateView: View {
     var onPick: (Bool) -> Void
 
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
     private var compact: Bool { hSize == .compact }
 
     var body: some View {
@@ -81,16 +83,21 @@ struct ModeGateView: View {
                             .frame(width: 28, height: 1)
                     }
                 }
+                .opacity(entered ? 1 : 0)
+                .offset(y: entered ? 0 : 8)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.30), value: entered)
 
                 HStack(spacing: 14) {
                     card(title: "K歌",
                          note: "伴奏 · 点歌 · 话筒",
                          icon: "music.mic",
-                         accent: true) { onPick(false) }
+                         accent: true,
+                         slide: -70, tilt: -3, delay: 0.12) { onPick(false) }
                     card(title: "听歌",
                          note: "原唱 · 纯音频 · 单曲 15 分钟内",
                          icon: "headphones",
-                         accent: false) { onPick(true) }
+                         accent: false,
+                         slide: 70, tilt: 3, delay: 0.20) { onPick(true) }
                 }
                 .frame(maxWidth: compact ? .infinity : 620)
 
@@ -99,14 +106,21 @@ struct ModeGateView: View {
                     .tracking(0.5)
                     .foregroundColor(.white.opacity(0.32))
                     .multilineTextAlignment(.center)
+                    .opacity(entered ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.30).delay(0.45), value: entered)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 10)
+            .onAppear {
+                guard !entered else { return }
+                entered = true
+            }
         }
     }
 
     private func card(title: String, note: String, icon: String,
-                      accent: Bool, action: @escaping () -> Void) -> some View {
+                      accent: Bool, slide: CGFloat, tilt: Double, delay: Double,
+                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: compact ? 12 : 16) {
                 ZStack {
@@ -145,6 +159,12 @@ struct ModeGateView: View {
                     radius: accent ? 18 : 12, x: 0, y: compact ? 8 : 12)
         }
         .buttonStyle(.plain)
+        .opacity(entered ? 1 : 0)
+        .offset(x: entered ? 0 : slide)
+        .scaleEffect(entered ? 1 : 0.92)
+        .rotationEffect(.degrees(entered ? 0 : tilt))
+        .animation(reduceMotion ? nil : .spring(response: 0.55, dampingFraction: 0.82).delay(delay),
+                   value: entered)
     }
 }
 
