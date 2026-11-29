@@ -301,7 +301,7 @@ struct SettingsView: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(KTV.goldFlat.opacity(0.14)))
                 }
-                bullet("歌词面板的底边再往下延伸 75pt，展开整页歌词时下边不再空一条")
+                bullet("歌词面板的底边往下延伸 55pt，展开整页歌词时下边不再空一条，面板也不会压到歌名")
                 bullet("修掉从歌词页关回唱片页后黑胶唱片不再旋转的问题")
             }
             .padding(.top, 8)

@@ -1373,13 +1373,14 @@ struct ListenNowPlaying: View {
                             ListenLyricPanel(song: song,
                                              progress: listen.progress,
                                              duration: listen.duration,
-                                             height: compact ? 471 : 559,
+                                             height: compact ? 451 : 539,
                                              onSeek: { t in
                                                  guard listen.duration > 1 else { return }
                                                  listen.seek(ratio: min(max(t / listen.duration, 0), 1))
                                              })
-                                // 底边再往下 75pt：高度 +75、整体下移 75，顶边原地不动
-                                .offset(y: 75)
+                                // 底边往下 55pt：先套一个和唱片区同高的框（多出来的高度只往上溢出），再整体下移 55
+                                .frame(height: compact ? 406 : 500, alignment: .bottom)
+                                .offset(y: 55)
                                 .transition(.opacity.combined(with: .offset(y: 16)))
                         } else {
                             disc(song)
