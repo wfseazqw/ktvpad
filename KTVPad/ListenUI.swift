@@ -1373,11 +1373,13 @@ struct ListenNowPlaying: View {
                             ListenLyricPanel(song: song,
                                              progress: listen.progress,
                                              duration: listen.duration,
-                                             height: compact ? 396 : 484,
+                                             height: compact ? 471 : 559,
                                              onSeek: { t in
                                                  guard listen.duration > 1 else { return }
                                                  listen.seek(ratio: min(max(t / listen.duration, 0), 1))
                                              })
+                                // 底边再往下 75pt：高度 +75、整体下移 75，顶边原地不动
+                                .offset(y: 75)
                                 .transition(.opacity.combined(with: .offset(y: 16)))
                         } else {
                             disc(song)
@@ -1440,6 +1442,22 @@ struct ListenNowPlaying: View {
         .onChange(of: listen.isPlaying) { playing in
             spin = playing && listen.current != nil
         }
+        .onChange(of: showLyrics) { shown in
+            // 歌词页翻回唱片页：唱片是重新插进视图树的，repeatForever 的旋转不会自己接着跑
+            guard !shown else { return }
+            restartSpin()
+        }
+    }
+
+    /// 让唱片重新转起来：先在关掉动画的情况下归零，下一帧再起转，避免看到倒转回去
+    private func restartSpin() {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { spin = false }
+        DispatchQueue.main.async {
+            guard listen.isPlaying, listen.current != nil else { return }
+            spin = true
+        }
     }
 
     /// 当前这首是不是已经收藏了
@@ -1463,8 +1481,9 @@ struct ListenNowPlaying: View {
         }
         .frame(height: 74)
         .padding(.horizontal, 6)
-        // 翻到歌词那一面时收起，避免和整页歌词重复
+        // 翻到歌词那一面时收起，避免和整页歌词重复；这一条不能再吃触摸，否则会挡住歌词面板下沿的校准键
         .opacity(showLyrics ? 0 : 1)
+        .allowsHitTesting(!showLyrics)
         .animation(.easeInOut(duration: 0.20), value: showLyrics)
     }
 
