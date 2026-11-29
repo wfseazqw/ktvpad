@@ -688,6 +688,43 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
     }
 }
 
+/// 1.12.53：横幅卡片的缩放要随滚动实时变，所以把滚动位置喂进 SwiftUI。
+/// 只喂这一个数，卡片树不重建，每帧只是改一次 transform。
+final class BannerScaleState: ObservableObject {
+    @Published var offsetX: CGFloat = 0
+}
+
+/// 一张卡片 + 按“离视口中心的距离”连续算出来的缩放。
+/// 正中 1.0，差满一页 0.6，中间平滑过渡（原来 0.86 跟 1.0 差太小，看不出“放到中间会变大”）。
+private struct BannerSlot: View {
+    @ObservedObject var scale: BannerScaleState
+    let index: Int
+    let title: String
+    let subtitle: String
+    let image: String
+    let compact: Bool
+    let cardWidth: CGFloat
+    let cardHeight: CGFloat
+    let sideInset: CGFloat
+    let step: CGFloat
+    let viewWidth: CGFloat
+    let action: () -> Void
+
+    private var factor: CGFloat {
+        guard step > 0, viewWidth > 0 else { return index == 0 ? 1 : 0.6 }
+        let cardCenter = sideInset + CGFloat(index) * step + cardWidth / 2
+        let viewCenter = scale.offsetX + viewWidth / 2
+        let t = min(1, abs(cardCenter - viewCenter) / step)
+        return 1 - 0.4 * t
+    }
+
+    var body: some View {
+        BannerCard(title: title, subtitle: subtitle, image: image, compact: compact, action: action)
+            .frame(width: cardWidth, height: cardHeight)
+            .scaleEffect(factor)
+    }
+}
+
 private struct BannerPager: UIViewRepresentable {
     let banners: [BannerItem]
     let compact: Bool
@@ -705,6 +742,8 @@ private struct BannerPager: UIViewRepresentable {
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         var lastHitLog: TimeInterval = 0
         weak var pagerRef: PagerScrollView?
+        /// 1.12.53：卡片缩放的实时输入（滚动位置），只推这一个数
+        let scaleState = BannerScaleState()
         /// 托管内容的“渲染输入”指纹：只有它变了才重建 SwiftUI 内容。
         /// 否则每来一次 updateUIView（比如页码、圆点变化）都要把整块 1740×158 的卡片树重新构建一遍，
         /// 那一下就是手指滑到一半顿住的直接原因。
@@ -741,17 +780,24 @@ private struct BannerPager: UIViewRepresentable {
             let ch = parent.cardHeight
             let inset = parent.sideInset
             let spacing = parent.spacing
-            let current = parent.index
+            let st = step
+            let vw = cw + inset * 2
             let onSelect = parent.onSelect
+            let scaleRef = scaleState
             return AnyView(
                 HStack(spacing: spacing) {
                     ForEach(banners.indices, id: \.self) { i in
-                        BannerCard(title: banners[i].title,
+                        BannerSlot(scale: scaleRef,
+                                   index: i,
+                                   title: banners[i].title,
                                    subtitle: banners[i].subtitle,
                                    image: banners[i].image,
-                                   compact: compact) { onSelect(banners[i]) }
-                            .frame(width: cw, height: ch)
-                            .scaleEffect(i == current ? 1 : 0.86)
+                                   compact: compact,
+                                   cardWidth: cw,
+                                   cardHeight: ch,
+                                   sideInset: inset,
+                                   step: st,
+                                   viewWidth: vw) { onSelect(banners[i]) }
                     }
                 }
                 .padding(.horizontal, inset)
@@ -881,7 +927,13 @@ private struct BannerPager: UIViewRepresentable {
             syncIndex(sv)
         }
 
-        /// 停稳之后一次性把 SwiftUI 那边对齐：页码、圆点、卡片缩放都在这一刻重算，拖动中途不重建卡片树
+        /// 1.12.53：滚到哪、卡片就按距离缩放到哪 —— 手指拖、惯性滑、程序对齐都走这一条回调
+        func scrollViewDidScroll(_ sv: UIScrollView) {
+            let x = sv.contentOffset.x
+            if abs(scaleState.offsetX - x) > 0.25 { scaleState.offsetX = x }
+        }
+
+        /// 停稳之后一次性把 SwiftUI 那边对齐：页码、圆点都在这一刻重算，拖动中途不重建卡片树
         private func syncIndex(_ sv: UIScrollView) {
             guard step > 0, !parent.banners.isEmpty else { return }
             let idx = max(0, min(parent.banners.count - 1, Int((sv.contentOffset.x / step).rounded())))
@@ -942,6 +994,7 @@ private struct BannerPager: UIViewRepresentable {
         sv.addSubview(c.host.view)
         sv.contentSize = size
         sv.contentOffset = CGPoint(x: min(CGFloat(index) * c.step, c.maxOffset), y: 0)
+        c.scaleState.offsetX = sv.contentOffset.x
         return sv
     }
 
@@ -951,7 +1004,7 @@ private struct BannerPager: UIViewRepresentable {
         c.parent = self
         syncGeometry(sv, c)
         if !sv.manualDragging {
-            let key = "\(banners.count)|\(Int(cardWidth))|\(Int(cardHeight))|\(compact ? 1 : 0)|\(Int(sideInset))|\(Int(spacing))|\(index)|\(banners.map { $0.image }.joined(separator: ","))"
+            let key = "\(banners.count)|\(Int(cardWidth))|\(Int(cardHeight))|\(compact ? 1 : 0)|\(Int(sideInset))|\(Int(spacing))|\(banners.map { $0.image }.joined(separator: ","))"
             c.rebuildIfNeeded(key)
         }
 
