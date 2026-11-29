@@ -1373,7 +1373,7 @@ struct ListenNowPlaying: View {
                             ListenLyricPanel(song: song,
                                              progress: listen.progress,
                                              duration: listen.duration,
-                                             height: compact ? 396 : 540,
+                                             height: compact ? 366 : 424,
                                              onSeek: { t in
                                                  guard listen.duration > 1 else { return }
                                                  listen.seek(ratio: min(max(t / listen.duration, 0), 1))
@@ -1387,7 +1387,7 @@ struct ListenNowPlaying: View {
                     }
                     .animation(.easeInOut(duration: 0.34), value: song.bvid)
                     .animation(.easeInOut(duration: 0.30), value: showLyrics)
-                    .frame(height: compact ? 406 : 550)
+                    .frame(height: compact ? 380 : 440)
                     .contentShape(Rectangle())
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 20)
@@ -1453,22 +1453,24 @@ struct ListenNowPlaying: View {
         let i = previewIndex(song)
         let cur: LyricLine? = (i >= 0 && i < previewLines.count) ? previewLines[i] : nil
         let nxt: LyricLine? = (i + 1 >= 0 && i + 1 < previewLines.count) ? previewLines[i + 1] : nil
-        return VStack(spacing: 3) {
+        return VStack(spacing: 4) {
             Text(cur?.text ?? (previewLines.isEmpty ? "" : "…"))
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(.white.opacity(0.92))
+                .font(.system(size: compact ? 40 : 70, weight: .semibold))
+                .foregroundColor(KTV.goldFlat)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.45)
+                .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
             Text(nxt?.text ?? " ")
-                .font(.system(size: 12))
-                .foregroundColor(.white.opacity(0.42))
+                .font(.system(size: compact ? 32 : 56))
+                .foregroundColor(.white.opacity(0.52))
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.45)
+                .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
         }
-        .frame(height: 38)
-        .padding(.horizontal, 12)
+        .frame(height: compact ? 100 : 160)
+        .padding(.horizontal, 6)
         // 翻到歌词那一面时收起，避免和整页歌词重复
         .opacity(showLyrics ? 0 : 1)
         .animation(.easeInOut(duration: 0.20), value: showLyrics)
@@ -1777,6 +1779,12 @@ struct ListenLyricPanel: View {
     /// 歌词校准：正值＝歌词整体往后推（看着“慢”），按歌曲记住
     @State private var offset: Double = 0
 
+    /// 歌词字号：按 iPad 上 5 倍放；手机屏窄，放大到 2.8 倍封顶
+    @Environment(\.horizontalSizeClass) private var hSize
+    private var compact: Bool { hSize == .compact }
+    private var lyricScale: CGFloat { compact ? 2.8 : 5.0 }
+    private var transScale: CGFloat { compact ? 2.0 : 3.0 }
+
     private let offsetKey = "ktv.lyric.offset"
 
     var body: some View {
@@ -1848,15 +1856,15 @@ struct ListenLyricPanel: View {
             idx = line.id
             onSeek(line.time + offset)
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: cur ? 6 : 5) {
                 Text(line.text)
-                    .font(.system(size: cur ? 19 : 15, weight: cur ? .semibold : .regular))
+                    .font(.system(size: (cur ? 19 : 15) * lyricScale, weight: cur ? .semibold : .regular))
                     .foregroundColor(cur ? .white : Color.white.opacity(0.48))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if !line.trans.isEmpty {
                     Text(line.trans)
-                        .font(.system(size: cur ? 14.5 : 12.5))
+                        .font(.system(size: (cur ? 14.5 : 12.5) * transScale))
                         .foregroundColor(cur ? KTV.goldFlat.opacity(0.95) : Color.white.opacity(0.32))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
