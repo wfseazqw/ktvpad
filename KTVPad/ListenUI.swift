@@ -1454,27 +1454,39 @@ struct ListenNowPlaying: View {
         let cur: LyricLine? = (i >= 0 && i < previewLines.count) ? previewLines[i] : nil
         let nxt: LyricLine? = (i + 1 >= 0 && i + 1 < previewLines.count) ? previewLines[i + 1] : nil
         return VStack(spacing: 4) {
-            Text(cur?.text ?? (previewLines.isEmpty ? "" : "…"))
-                .font(.system(size: compact ? 40 : 70, weight: .semibold))
-                .foregroundColor(KTV.goldFlat)
-                .lineLimit(1)
-                .minimumScaleFactor(0.45)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-            Text(nxt?.text ?? " ")
-                .font(.system(size: compact ? 32 : 56))
-                .foregroundColor(.white.opacity(0.52))
-                .lineLimit(1)
-                .minimumScaleFactor(0.45)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+            rollText(cur?.text ?? (previewLines.isEmpty ? "" : "…"),
+                     size: compact ? 34 : 56, weight: .semibold,
+                     color: KTV.goldFlat, key: cur?.id ?? -1)
+            rollText(nxt?.text ?? " ",
+                     size: compact ? 28 : 48, weight: .regular,
+                     color: .white.opacity(0.52), key: nxt?.id ?? -99)
         }
-        .frame(height: compact ? 100 : 160)
+        .frame(height: compact ? 92 : 148)
         .padding(.horizontal, 6)
         // 翻到歌词那一面时收起，避免和整页歌词重复
         .opacity(showLyrics ? 0 : 1)
         .animation(.easeInOut(duration: 0.20), value: showLyrics)
-        .animation(.easeInOut(duration: 0.18), value: i)
+    }
+
+    /// 一句歌词滚入滚出：旧的一句往上走、淡出，新的一句从下面升上来
+    private func rollText(_ text: String, size: CGFloat, weight: Font.Weight,
+                          color: Color, key: Int) -> some View {
+        ZStack {
+            Text(text)
+                .font(.system(size: size, weight: weight))
+                .foregroundColor(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.45)
+                .frame(maxWidth: .infinity)
+                .id(key)
+                .transition(.asymmetric(
+                    insertion: .move(edge: .bottom).combined(with: .opacity),
+                    removal: .move(edge: .top).combined(with: .opacity)
+                ))
+        }
+        .frame(height: size * 1.34)
+        .clipped()
+        .animation(.easeInOut(duration: 0.28), value: key)
     }
 
     /// 歌词校准值（歌词页里调过的那份，按歌曲存）
@@ -1779,11 +1791,11 @@ struct ListenLyricPanel: View {
     /// 歌词校准：正值＝歌词整体往后推（看着“慢”），按歌曲记住
     @State private var offset: Double = 0
 
-    /// 歌词字号：按 iPad 上 5 倍放；手机屏窄，放大到 2.8 倍封顶
+    /// 歌词字号：iPad 放大 3 倍；手机屏窄，按 1.9 倍
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
-    private var lyricScale: CGFloat { compact ? 2.8 : 5.0 }
-    private var transScale: CGFloat { compact ? 2.0 : 3.0 }
+    private var lyricScale: CGFloat { compact ? 1.9 : 3.0 }
+    private var transScale: CGFloat { compact ? 1.4 : 2.0 }
 
     private let offsetKey = "ktv.lyric.offset"
 
@@ -1859,7 +1871,7 @@ struct ListenLyricPanel: View {
             VStack(spacing: cur ? 6 : 5) {
                 Text(line.text)
                     .font(.system(size: (cur ? 19 : 15) * lyricScale, weight: cur ? .semibold : .regular))
-                    .foregroundColor(cur ? .white : Color.white.opacity(0.48))
+                    .foregroundColor(cur ? KTV.goldFlat : Color.white.opacity(0.48))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if !line.trans.isEmpty {
