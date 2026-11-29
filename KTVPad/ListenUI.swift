@@ -8,11 +8,17 @@ import UIKit
 /// 两个模式各有各的播放器，切过去时另一边的声音由 QueueStore.listenMode 负责停掉。
 struct AppRootView: View {
     @EnvironmentObject var store: QueueStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 本次启动有没有选过（每次启动都要选一次，不记忆上次）
     @State private var entered = false
     /// 换模式时才播滑动转场；刚从入口页进来这次不播
     @State private var switchReady = false
+    /// 入口页选模式：从那张卡片位置放大铺满整屏，再淡开露出对应的板块
+    @State private var heroListen: Bool? = nil
+    @State private var heroRect: CGRect = .zero
+    @State private var heroCover = false
+    @State private var heroFade = false
 
     var body: some View {
         ZStack {
@@ -22,17 +28,74 @@ struct AppRootView: View {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.40) { switchReady = true }
                     }
             } else {
-                ModeGateView { listen in
-                    store.listenMode = listen
-                    entered = true
-                    // 自动播放：按设置里的开关，进了对应板块才开始
-                    if listen {
-                        ListenStore.shared.autoPlayOnEntering()
-                    } else {
-                        store.autoPlayOnEntering()
-                    }
+                ModeGateView { listen, rect in
+                    launch(listen, from: rect)
                 }
             }
+
+            if let l = heroListen {
+                GeometryReader { g in
+                    let w = heroCover ? g.size.width : heroRect.width
+                    let h = heroCover ? g.size.height : heroRect.height
+                    RoundedRectangle(cornerRadius: heroCover ? 0 : 22, style: .continuous)
+                        .fill(heroFill(l))
+                        .frame(width: max(w, 1), height: max(h, 1))
+                        .position(x: heroCover ? g.size.width / 2
+                                               : heroRect.midX - g.frame(in: .global).minX,
+                                  y: heroCover ? g.size.height / 2
+                                               : heroRect.midY - g.frame(in: .global).minY)
+                        .opacity(heroFade ? 0 : 1)
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .zIndex(3)
+            }
+        }
+    }
+
+    /// 从卡片位置长出来的那块底色：K 歌用橙红，听歌用暗金
+    private func heroFill(_ listen: Bool) -> AnyShapeStyle {
+        if listen {
+            return AnyShapeStyle(LinearGradient(colors: [KTV.goldFlat, KTV.bg],
+                                                startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        return AnyShapeStyle(KTV.accent)
+    }
+
+    private func launch(_ listen: Bool, from rect: CGRect) {
+        guard heroListen == nil else { return }
+        guard !reduceMotion, rect.width > 1 else {
+            finish(listen)
+            return
+        }
+        heroRect = rect
+        heroListen = listen
+        heroCover = false
+        heroFade = false
+        // 先按卡片原来的大小放进去，下一帧再铺满，才能看见“从卡片长出来”
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.40)) { heroCover = true }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) {
+            store.listenMode = listen
+            entered = true
+            if listen {
+                ListenStore.shared.autoPlayOnEntering()
+            } else {
+                store.autoPlayOnEntering()
+            }
+            withAnimation(.easeOut(duration: 0.34)) { heroFade = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) { heroListen = nil }
+        }
+    }
+
+    private func finish(_ listen: Bool) {
+        store.listenMode = listen
+        entered = true
+        if listen {
+            ListenStore.shared.autoPlayOnEntering()
+        } else {
+            store.autoPlayOnEntering()
         }
     }
 }
@@ -56,13 +119,23 @@ private struct ModeSwitchHost: View {
     }
 }
 
-/// 启动入口：两块地板，选哪块进哪栋
+/// 量两张模式卡片在屏幕上的位置（放大出板块时要用它当起点）
+private struct GateRectKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
+
+/// 启动入口：两块地板，选哪块进哪栋。回调里带上卡片在屏幕上的位置，好在原地放大出板块
 struct ModeGateView: View {
-    var onPick: (Bool) -> Void
+    var onPick: (Bool, CGRect) -> Void
 
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
+    /// 两张卡片在屏幕上的位置
+    @State private var cardRects: [String: CGRect] = [:]
     private var compact: Bool { hSize == .compact }
 
     var body: some View {
@@ -108,16 +181,20 @@ struct ModeGateView: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.60), value: entered)
 
                 HStack(spacing: 14) {
-                    card(title: "K歌",
+                    card(id: "K", title: "K歌",
                          note: "伴奏 · 点歌 · 话筒",
                          icon: "music.mic",
                          accent: true,
-                         slide: -70, tilt: -3, delay: 0.24) { onPick(false) }
-                    card(title: "听歌",
+                         slide: -70, tilt: -3, delay: 0.24) {
+                        onPick(false, cardRects["K"] ?? .zero)
+                    }
+                    card(id: "L", title: "听歌",
                          note: "原唱 · 纯音频 · 单曲",
                          icon: "headphones",
                          accent: false,
-                         slide: 70, tilt: 3, delay: 0.40) { onPick(true) }
+                         slide: 70, tilt: 3, delay: 0.40) {
+                        onPick(true, cardRects["L"] ?? .zero)
+                    }
                 }
                 .frame(maxWidth: compact ? .infinity : 620)
 
@@ -136,9 +213,13 @@ struct ModeGateView: View {
                 entered = true
             }
         }
+        .onPreferenceChange(GateRectKey.self) { rects in
+            guard !rects.isEmpty, rects != cardRects else { return }
+            cardRects = rects
+        }
     }
 
-    private func card(title: String, note: String, icon: String,
+    private func card(id: String, title: String, note: String, icon: String,
                       accent: Bool, slide: CGFloat, tilt: Double, delay: Double,
                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -179,6 +260,11 @@ struct ModeGateView: View {
                     radius: accent ? 18 : 12, x: 0, y: compact ? 8 : 12)
         }
         .buttonStyle(KTVTapStyle())
+        .background(
+            GeometryReader { g in
+                Color.clear.preference(key: GateRectKey.self, value: [id: g.frame(in: .global)])
+            }
+        )
         .opacity(entered ? 1 : 0)
         .offset(x: entered ? 0 : slide)
         .scaleEffect(entered ? 1 : 0.92)
@@ -224,11 +310,6 @@ struct ListenRootView: View {
     @State private var insets = EdgeInsets()
     /// 最近搜过的词：只留 6 个，存在本机
     @State private var history: [String] = UserDefaults.standard.stringArray(forKey: "ktv.listen.searchHistory") ?? []
-    /// 进听歌时问一次“接着听还是从头”，一次启动只问一次
-    @State private var askResume = false
-    @State private var askTitle = ""
-    @State private var askAt = ""
-    @State private var askedResume = false
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -313,7 +394,6 @@ struct ListenRootView: View {
         .background(KTVBackdrop())
         .onAppear {
             refreshInsets()
-            checkResume()
         }
         .onChange(of: showSettings) { open in
             if !open { refreshInsets() }
@@ -327,22 +407,6 @@ struct ListenRootView: View {
                 .environmentObject(store)
                 .preferredColorScheme(.dark)
         }
-        .alert("接着听还是从头？", isPresented: $askResume) {
-            Button("从头开始") { listen.clearSavedForCurrent() }
-            Button("接着听") { listen.resumeCurrent() }
-        } message: {
-            Text("《\(askTitle)》上次停在 \(askAt)，点播放会从这里接着放。")
-        }
-    }
-
-    /// 进听歌时看一眼上次停的位置：没在放着、又存着进度，就问一句
-    private func checkResume() {
-        guard !askedResume, !listen.isPlaying, !listen.loading, listen.hasResume else { return }
-        askedResume = true
-        askTitle = listen.current?.title ?? ""
-        askAt = ListenStore.timeText(listen.savedAt)
-        // 转场还没站稳就弹窗会很突兀，等半秒
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { askResume = true }
     }
 
     // MARK: 板块切换
@@ -1287,6 +1351,9 @@ struct ListenNowPlaying: View {
     @State private var showLyrics = false
     @State private var dragRatio: Double?
     @State private var insets = EdgeInsets()
+    /// 右滑返回时整页跟着手指走，松手不到阈值就弹回
+    @State private var backOffset: CGFloat = 0
+    @State private var leavingBack = false
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
@@ -1308,14 +1375,15 @@ struct ListenNowPlaying: View {
                                                  guard listen.duration > 1 else { return }
                                                  listen.seek(ratio: min(max(t / listen.duration, 0), 1))
                                              })
-                                .transition(.opacity)
+                                .transition(.opacity.combined(with: .offset(y: 16)))
                         } else {
                             disc(song)
                                 .id(song.bvid)
-                                .transition(.opacity)
+                                .transition(.opacity.combined(with: .scale(scale: 0.94)))
                         }
                     }
                     .animation(.easeInOut(duration: 0.34), value: song.bvid)
+                    .animation(.easeInOut(duration: 0.30), value: showLyrics)
                     .frame(height: compact ? 406 : 550)
                     .contentShape(Rectangle())
                     .simultaneousGesture(
@@ -1324,7 +1392,7 @@ struct ListenNowPlaying: View {
                                 let dx = v.translation.width
                                 let dy = v.translation.height
                                 guard abs(dx) > 55, abs(dx) > abs(dy) * 1.5 else { return }
-                                withAnimation(.easeInOut(duration: 0.22)) {
+                                withAnimation(.easeInOut(duration: 0.30)) {
                                     showLyrics = (dx < 0)
                                 }
                             }
@@ -1353,6 +1421,9 @@ struct ListenNowPlaying: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(backdrop)
+        // 右滑返回：整页跟着手指往右走，同时轻微变暗，松手弹回或滑出去
+        .offset(x: backOffset)
+        .opacity(1 - min(backOffset / max(UIScreen.main.bounds.width, 1), 1) * 0.28)
         .onAppear {
             refreshInsets()
             spin = listen.isPlaying && listen.current != nil
@@ -1369,18 +1440,37 @@ struct ListenNowPlaying: View {
         return listen.isFavorite(song)
     }
 
-    /// 屏幕左边缘往右滑也能返回（跟返回键是两条路，随便哪条都行）
+    /// 屏幕左边缘往右滑返回：整页跟着手指走，过了阈值顺势滑出去
     private var edgeBackStrip: some View {
         HStack(spacing: 0) {
             Rectangle()
                 .fill(Color.white.opacity(0.001))
-                .frame(width: 20)
+                .frame(width: 24)
                 .contentShape(Rectangle())
                 .gesture(
-                    DragGesture(minimumDistance: 20)
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { v in
+                            guard !leavingBack, v.startLocation.x < 40 else { return }
+                            let dx = v.translation.width
+                            if dx > 0 {
+                                backOffset = max(0, min(dx, UIScreen.main.bounds.width))
+                            }
+                        }
                         .onEnded { v in
-                            if v.translation.width > 70 && abs(v.translation.height) < 110 {
-                                onClose()
+                            guard !leavingBack else { return }
+                            let showWidth = UIScreen.main.bounds.width
+                            if backOffset > 80 && abs(v.translation.height) < 160 {
+                                leavingBack = true
+                                withAnimation(.easeOut(duration: 0.24)) { backOffset = showWidth }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                                    backOffset = 0
+                                    leavingBack = false
+                                    onClose()
+                                }
+                            } else {
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                                    backOffset = 0
+                                }
                             }
                         }
                 )
@@ -1407,20 +1497,6 @@ struct ListenNowPlaying: View {
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            Button(action: onClose) {
-                HStack(spacing: 5) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text("返回")
-                        .font(.system(size: 13, weight: .medium))
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Capsule().fill(Color.white.opacity(0.14)))
-            }
-            .buttonStyle(KTVTapStyle())
-
             Spacer()
 
             Button {
@@ -1538,7 +1614,7 @@ struct ListenNowPlaying: View {
 
     private var controls: some View {
         HStack(spacing: compact ? 14 : 26) {
-            Button { showLyrics.toggle() } label: {
+            Button { withAnimation(.easeInOut(duration: 0.30)) { showLyrics.toggle() } } label: {
                 sideBtn("歌词", "text.alignleft", on: showLyrics)
             }
             .buttonStyle(KTVTapStyle())
