@@ -127,6 +127,22 @@ private struct GateRectKey: PreferenceKey {
     }
 }
 
+/// 量底部两条（迷你播放条 + tab 栏）的实际高度
+private struct BottomBarHKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// 量播放页“唱片区以下那一组”的实际高度
+private struct PlayerFixedHKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 /// 启动入口：两块地板，选哪块进哪栋。回调里带上卡片在屏幕上的位置，好在原地放大出板块
 struct ModeGateView: View {
     var onPick: (Bool, CGRect) -> Void
@@ -308,6 +324,8 @@ struct ListenRootView: View {
     @State private var showFavorites = false
     @State private var showRecent = false
     @State private var insets = EdgeInsets()
+    /// 底部那两条（迷你播放条 + tab 栏）实测高度，给上边内容留位用
+    @State private var bottomBarH: CGFloat = 82
     /// 最近搜过的词：只留 6 个，存在本机
     @State private var history: [String] = UserDefaults.standard.stringArray(forKey: "ktv.listen.searchHistory") ?? []
 
@@ -332,11 +350,24 @@ struct ListenRootView: View {
                 }
                 tabContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            // 上边这列只留到“底部两条 + 间距”为止：内容再高也在自己里面收，不许把 tab 栏顶出去
+            .padding(.bottom, bottomBarH + 8)
+
+            // 迷你播放条 + tab 栏：钉在屏幕最底下，首页 / 播放 / 我的三页永远同一位置
+            VStack(spacing: 8) {
                 if tab != .playing {
                     miniBar
                         .padding(.horizontal, 12)
                 }
                 tabBar
+            }
+            .background(GeometryReader { g in
+                Color.clear.preference(key: BottomBarHKey.self, value: g.size.height)
+            })
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .onPreferenceChange(BottomBarHKey.self) { h in
+                if abs(h - bottomBarH) > 0.5 { bottomBarH = h }
             }
 
             if showList {
@@ -1357,72 +1388,90 @@ struct ListenNowPlaying: View {
     /// 唱片下面那两句歌词：当前一句 + 下一句
     @State private var previewLines: [LyricLine] = []
     @State private var previewRid = ""
+    /// 唱片下面那一组（两句歌词 + 歌名 + 进度 + 按键）的实测高度：唱片区按它来收缩
+    @State private var fixedH: CGFloat = 250
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
 
     var body: some View {
         ZStack(alignment: .top) {
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                if let song = listen.current {
-                    // 唱片区：右滑是唱片、左滑是歌词，两块共用同一块地方
-                    // 唱片区高度两头都一样，唱片贴底放、歌词铺满：切换时下面的歌名和按键不会跳
-                    ZStack(alignment: .bottom) {
-                        if showLyrics {
-                            ListenLyricPanel(song: song,
-                                             progress: listen.progress,
-                                             duration: listen.duration,
-                                             height: compact ? 451 : 539,
-                                             onSeek: { t in
-                                                 guard listen.duration > 1 else { return }
-                                                 listen.seek(ratio: min(max(t / listen.duration, 0), 1))
-                                             })
-                                // 底边往下 55pt：先套一个和唱片区同高的框（多出来的高度只往上溢出），再整体下移 55
-                                .frame(height: compact ? 406 : 500, alignment: .bottom)
-                                .offset(y: 55)
-                                .transition(.opacity.combined(with: .offset(y: 16)))
-                        } else {
-                            disc(song)
-                                .id(song.bvid)
-                                .transition(.opacity.combined(with: .scale(scale: 0.94)))
-                        }
-                    }
-                    .animation(.easeInOut(duration: 0.34), value: song.bvid)
-                    .animation(.easeInOut(duration: 0.30), value: showLyrics)
-                    .frame(height: compact ? 406 : 500)
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 20)
-                            .onEnded { v in
-                                let dx = v.translation.width
-                                let dy = v.translation.height
-                                guard abs(dx) > 55, abs(dx) > abs(dy) * 1.5 else { return }
-                                withAnimation(.easeInOut(duration: 0.30)) {
-                                    showLyrics = (dx < 0)
-                                }
+            GeometryReader { g in
+                // 这一列可用高度 = 屏高 - 顶部留白；唱片区按“可用高度 - 下面那一组实测高度”算
+                // 这样无论机型多高，整列都不会超出屏幕（以前超出就被上下各摊一半，看着就是整页被拉伸）
+                let topPad = listenTopPad(insets) + 52
+                let avail = max(g.size.height - topPad, 120)
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    if let song = listen.current {
+                        // 唱片区：右滑是唱片、左滑是歌词，两块共用同一块地方
+                        // 唱片区高度两头都一样，唱片贴底放、歌词铺满：切换时下面的歌名和按键不会跳
+                        ZStack(alignment: .bottom) {
+                            if showLyrics {
+                                ListenLyricPanel(song: song,
+                                                 progress: listen.progress,
+                                                 duration: listen.duration,
+                                                 onSeek: { t in
+                                                     guard listen.duration > 1 else { return }
+                                                     listen.seek(ratio: min(max(t / listen.duration, 0), 1))
+                                                 })
+                                    // 底边再伸出唱片区 55pt：负 padding 让面板底边落到唱片区下面，顶边跟着唱片区走
+                                    .padding(.bottom, -55)
+                                    .transition(.opacity.combined(with: .offset(y: 16)))
+                            } else {
+                                disc(song)
+                                    .id(song.bvid)
+                                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
                             }
-                    )
-                    previewLyrics(song)
-                    info(song)
-                    progressBar
-                    controls
-                        // 歌名、进度条、按键这一组再往下贴近底部一点
-                        .padding(.bottom, max(listenBottomPad(insets) - 34, 2))
-                } else {
-                    VStack(spacing: 10) {
-                        Image(systemName: "music.note")
-                            .font(.system(size: 30))
-                            .foregroundColor(.white.opacity(0.3))
-                        Text("还没有在放的歌")
-                            .font(.system(size: 13))
-                            .foregroundColor(KTV.dim)
+                        }
+                        .animation(.easeInOut(duration: 0.34), value: song.bvid)
+                        .animation(.easeInOut(duration: 0.30), value: showLyrics)
+                        // 有富余就顶到 406，地方不够先收这里（最低 240），收到底也不许顶出屏幕
+                        .frame(height: min(compact ? 406 : 500,
+                                           max(compact ? 240 : 320, avail - fixedH)),
+                               alignment: .bottom)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 20)
+                                .onEnded { v in
+                                    let dx = v.translation.width
+                                    let dy = v.translation.height
+                                    guard abs(dx) > 55, abs(dx) > abs(dy) * 1.5 else { return }
+                                    withAnimation(.easeInOut(duration: 0.30)) {
+                                        showLyrics = (dx < 0)
+                                    }
+                                }
+                        )
+                        // 歌名、两句歌词、进度、按键：这一组高度实测出来，唱片区按它来收缩
+                        VStack(spacing: 0) {
+                            previewLyrics(song)
+                            info(song)
+                            progressBar
+                            controls
+                                // 歌名、进度条、按键这一组再往下贴近底部一点
+                                .padding(.bottom, max(listenBottomPad(insets) - 34, 2))
+                        }
+                        .background(GeometryReader { bg in
+                            Color.clear.preference(key: PlayerFixedHKey.self, value: bg.size.height)
+                        })
+                        .onPreferenceChange(PlayerFixedHKey.self) { h in
+                            if abs(h - fixedH) > 0.5 { fixedH = h }
+                        }
+                    } else {
+                        VStack(spacing: 10) {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 30))
+                                .foregroundColor(.white.opacity(0.3))
+                            Text("还没有在放的歌")
+                                .font(.system(size: 13))
+                                .foregroundColor(KTV.dim)
+                        }
+                        .frame(maxHeight: .infinity)
                     }
-                    .frame(maxHeight: .infinity)
                 }
+                .padding(.horizontal, 22)
+                .padding(.top, topPad)
             }
-            .padding(.horizontal, 22)
-            .padding(.top, listenTopPad(insets) + 52)
             topBar
             edgeBackStrip
         }
@@ -1797,7 +1846,6 @@ struct ListenLyricPanel: View {
     let song: Song
     let progress: Double
     let duration: Double
-    let height: CGFloat
     var onSeek: (Double) -> Void
 
     @State private var lines: [LyricLine] = []
@@ -1833,7 +1881,7 @@ struct ListenLyricPanel: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: height)
+        .frame(maxHeight: .infinity)
         .background(RoundedRectangle(cornerRadius: 18).fill(Color.black.opacity(0.30)))
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .padding(.top, 10)
@@ -1846,36 +1894,38 @@ struct ListenLyricPanel: View {
     }
 
     private var list: some View {
-        ScrollViewReader { proxy in
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 12) {
-                    ForEach(lines) { line in
-                        row(line).id(line.id)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, height / 2)
-            }
-            .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
-                                         .init(color: .black, location: 0.14),
-                                         .init(color: .black, location: 0.86),
-                                         .init(color: .clear, location: 1)],
-                                 startPoint: .top, endPoint: .bottom))
-            .onChange(of: idx) { i in
-                guard i >= 0, i < lines.count, Date() >= holdUntil else { return }
-                withAnimation(.easeInOut(duration: 0.35)) {
-                    proxy.scrollTo(lines[i].id, anchor: .center)
-                }
-            }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 8)
-                    .onChanged { v in
-                        holdUntil = Date().addingTimeInterval(3)
-                        if abs(v.translation.width) > 6 || abs(v.translation.height) > 6 {
-                            lastMoveAt = Date()
+        GeometryReader { geo in
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: 12) {
+                        ForEach(lines) { line in
+                            row(line).id(line.id)
                         }
                     }
-            )
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, geo.size.height / 2)
+                }
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                             .init(color: .black, location: 0.14),
+                                             .init(color: .black, location: 0.86),
+                                             .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+                .onChange(of: idx) { i in
+                    guard i >= 0, i < lines.count, Date() >= holdUntil else { return }
+                    withAnimation(.easeInOut(duration: 0.35)) {
+                        proxy.scrollTo(lines[i].id, anchor: .center)
+                    }
+                }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { v in
+                            holdUntil = Date().addingTimeInterval(3)
+                            if abs(v.translation.width) > 6 || abs(v.translation.height) > 6 {
+                                lastMoveAt = Date()
+                            }
+                        }
+                )
+            }
         }
     }
 

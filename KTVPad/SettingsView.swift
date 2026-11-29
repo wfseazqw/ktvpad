@@ -301,6 +301,8 @@ struct SettingsView: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(KTV.goldFlat.opacity(0.14)))
                 }
+                bullet("底部「迷你播放条 + tab 栏」钉在屏幕最底部，首页 / 播放 / 我的三页位置完全一致")
+                bullet("播放页整列按实际可用高度排布，不再超出屏幕被上下各摊一半（整页不再被拉伸）")
                 bullet("歌词面板的底边往下延伸 55pt，展开整页歌词时下边不再空一条，面板也不会压到歌名")
                 bullet("修掉从歌词页关回唱片页后黑胶唱片不再旋转的问题")
             }
