@@ -609,9 +609,13 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
     func beginManualDrag() { manualDragging = true }
     func endManualDrag() { manualDragging = false }
 
+    /// 1.12.49：只要手指落在自己的矩形里，命中的一律返回自己。
+    /// 1.12.48 的实测：iPhone 横屏时卡片正中那一点被一个 `_UIGraphicsView` 接走了，
+    /// 结果只有卡片顶上一条能拖。挡着的若是自己的子视图（SwiftUI 的绘制层），这一条就直接治住。
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01, bounds.contains(point) else { return nil }
         onHit?(point)
-        return super.hitTest(point, with: event)
+        return self
     }
 
     override func layoutSubviews() {
@@ -623,7 +627,11 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
                 var hitName = "-"
                 if let win = window,
                    let h = win.hitTest(CGPoint(x: r.midX, y: r.midY), with: nil) {
-                    hitName = String(String(describing: type(of: h)).prefix(19))
+                    let hr = h.convert(h.bounds, to: nil)
+                    hitName = String(format: "%@(%.0f,%.0f,%.0f,%.0f) sup=%@",
+                                     String(String(describing: type(of: h)).prefix(20)),
+                                     hr.origin.x, hr.origin.y, hr.width, hr.height,
+                                     String(String(describing: type(of: h.superview ?? h)).prefix(20)))
                 }
                 KTVProbe.pagerInfo = String(format: "self %.0f×%.0f rect(%.0f,%.0f,%.0f,%.0f) hit=%@",
                                             bounds.width, bounds.height,
