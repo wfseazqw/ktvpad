@@ -94,7 +94,7 @@ struct ModeGateView: View {
                          accent: true,
                          slide: -70, tilt: -3, delay: 0.24) { onPick(false) }
                     card(title: "听歌",
-                         note: "原唱 · 纯音频 · 单曲 15 分钟内",
+                         note: "原唱 · 纯音频 · 单曲",
                          icon: "headphones",
                          accent: false,
                          slide: 70, tilt: 3, delay: 0.40) { onPick(true) }
@@ -158,7 +158,7 @@ struct ModeGateView: View {
             .shadow(color: accent ? KTV.accentFlat.opacity(0.38) : Color.black.opacity(0.55),
                     radius: accent ? 18 : 12, x: 0, y: compact ? 8 : 12)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
         .opacity(entered ? 1 : 0)
         .offset(x: entered ? 0 : slide)
         .scaleEffect(entered ? 1 : 0.92)
@@ -256,7 +256,7 @@ struct ListenRootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(KTV.bg.ignoresSafeArea())
+        .background(KTVBackdrop())
         .onAppear { refreshInsets() }
         .onChange(of: showSettings) { open in
             if !open { refreshInsets() }
@@ -326,7 +326,7 @@ struct ListenRootView: View {
                     VStack(spacing: 3) {
                         Image(systemName: t.icon)
                             .font(.system(size: 17))
-                            .foregroundColor(tab == t ? KTV.accentFlat : Color.white.opacity(0.40))
+                            .foregroundColor(tab == t ? KTV.goldFlat : Color.white.opacity(0.40))
                         Text(t.rawValue)
                             .font(.system(size: 10))
                             .foregroundColor(tab == t ? .white : Color.white.opacity(0.40))
@@ -336,7 +336,7 @@ struct ListenRootView: View {
                     .padding(.bottom, 4)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
             }
         }
         .padding(.bottom, max(listenBottomPad(insets), 6))
@@ -384,7 +384,7 @@ struct ListenRootView: View {
                 .padding(.vertical, 6)
                 .background(Capsule().fill(Color.white.opacity(0.08)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
         }
     }
 
@@ -402,7 +402,7 @@ struct ListenRootView: View {
                         .font(.system(size: 13))
                         .foregroundColor(KTV.dim)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
             }
             Button { submit() } label: {
                 Text("搜索")
@@ -410,9 +410,9 @@ struct ListenRootView: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Capsule().fill(KTV.accent))
+                    .background(Capsule().fill(KTV.gold))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -431,7 +431,7 @@ struct ListenRootView: View {
                             .padding(.vertical, 6)
                             .background(Capsule().fill(Color.white.opacity(0.07)))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
             }
         }
@@ -485,7 +485,7 @@ struct ListenRootView: View {
                         }
                         .frame(width: cardW, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
             }
         }
@@ -525,7 +525,7 @@ struct ListenRootView: View {
                         .padding(.vertical, 9)
                         .background(RoundedRectangle(cornerRadius: 10).fill(KTV.card))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
             }
         }
@@ -553,7 +553,7 @@ struct ListenRootView: View {
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
 
                 Spacer(minLength: 4)
 
@@ -564,21 +564,21 @@ struct ListenRootView: View {
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(Color.white.opacity(0.10)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
 
                 Button { listen.next() } label: {
                     Image(systemName: "forward.end.fill")
                         .font(.system(size: 14))
                         .foregroundColor(.white.opacity(0.8))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
 
                 Button { showQueue = true } label: {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 14))
                         .foregroundColor(.white.opacity(0.8))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -651,7 +651,7 @@ struct ListenLibraryTab: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.white.opacity(0.85))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("歌曲列表")
@@ -675,9 +675,9 @@ struct ListenLibraryTab: View {
                         .foregroundColor(.white)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(Capsule().fill(KTV.accent))
+                        .background(Capsule().fill(KTV.gold))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
 
                 Button { load(keyword, force: true) } label: {
@@ -687,7 +687,7 @@ struct ListenLibraryTab: View {
                         .frame(width: 34, height: 34)
                         .background(Circle().fill(Color.white.opacity(0.08)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
             }
             .padding(.horizontal, 16)
             .padding(.top, listenTopPad(insets) + 10)
@@ -696,7 +696,7 @@ struct ListenLibraryTab: View {
             listArea
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(KTV.bg)
+        .background(KTVBackdrop())
         .onAppear { ensureLoaded() }
         .onChange(of: trigger) { _ in load(keyword) }
         .overlay(alignment: .leading) {
@@ -758,7 +758,7 @@ struct ListenLibraryTab: View {
                         .padding(.vertical, 7)
                         .background(Capsule().fill(KTV.cardHi))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(30)
@@ -911,7 +911,7 @@ struct ListenMineTab: View {
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(Color.white.opacity(0.08)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
         }
         .padding(.top, 4)
     }
@@ -921,15 +921,15 @@ struct ListenMineTab: View {
             Button { onOpenFavorites() } label: {
                 statCell("\(listen.favorites.count)", "收藏")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
             Button { onOpenRecent() } label: {
                 statCell("\(listen.recent.count)", "最近播放")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
             Button { onOpenQueue() } label: {
                 statCell("\(listen.queue.count)", "播放列表")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
         }
     }
 
@@ -972,7 +972,7 @@ struct ListenMineTab: View {
             .padding(.vertical, 12)
             .background(RoundedRectangle(cornerRadius: 12).fill(KTV.card))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 
     private var favoritesBlock: some View {
@@ -1017,7 +1017,7 @@ struct ListenMineTab: View {
                 .frame(width: 30, height: 24)
                 .background(Capsule().fill(Color.white.opacity(0.08)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 
     /// 最近播放按哪种方式排
@@ -1060,7 +1060,7 @@ struct ListenMineTab: View {
                     .padding(.vertical, 5)
                     .background(Capsule().fill(Color.white.opacity(0.08)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
 
                 Button {
                     if let first = sortedRecent.first { onPick(first, sortedRecent) }
@@ -1074,9 +1074,9 @@ struct ListenMineTab: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(KTV.accent))
+                    .background(Capsule().fill(KTV.gold))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
 
                 collapseButton(recentOpen) {
                     withAnimation(.easeOut(duration: 0.18)) { recentOpen.toggle() }
@@ -1121,7 +1121,7 @@ struct ListenSongRow: View {
         Button(action: onTap) {
             ListenSongRowBody(song: song, isCurrent: isCurrent)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 }
 
@@ -1153,7 +1153,7 @@ struct ListenSongRowBody: View {
                 .foregroundColor(KTV.dim)
             Image(systemName: isCurrent ? "waveform" : "play.fill")
                 .font(.system(size: 11))
-                .foregroundColor(isCurrent ? KTV.accentFlat : Color.white.opacity(0.35))
+                .foregroundColor(isCurrent ? KTV.goldFlat : Color.white.opacity(0.35))
                 .frame(width: 16)
         }
         .padding(.horizontal, 9)
@@ -1302,7 +1302,7 @@ struct ListenNowPlaying: View {
                 .padding(.vertical, 8)
                 .background(Capsule().fill(Color.white.opacity(0.14)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
 
             Spacer()
 
@@ -1311,11 +1311,11 @@ struct ListenNowPlaying: View {
             } label: {
                 Image(systemName: currentIsFavorite ? "heart.fill" : "heart")
                     .font(.system(size: 15))
-                    .foregroundColor(currentIsFavorite ? KTV.accentFlat : Color.white.opacity(0.85))
+                    .foregroundColor(currentIsFavorite ? KTV.goldFlat : Color.white.opacity(0.85))
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(Color.white.opacity(0.14)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
         }
         .padding(.horizontal, 22)
         .padding(.top, listenTopPad(insets) + 8)
@@ -1369,7 +1369,7 @@ struct ListenNowPlaying: View {
                         .frame(width: 28, height: 24)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
                 Spacer(minLength: 0)
             }
 
@@ -1378,7 +1378,7 @@ struct ListenNowPlaying: View {
                 let ratio = dragRatio ?? (listen.duration > 1 ? min(max(listen.progress / listen.duration, 0), 1) : 0)
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.15)).frame(height: 4)
-                    Capsule().fill(KTV.accentFlat)
+                    Capsule().fill(KTV.goldFlat)
                         .frame(width: max(4, w * CGFloat(ratio)), height: 4)
                     Circle().fill(Color.white)
                         .frame(width: 12, height: 12)
@@ -1422,7 +1422,7 @@ struct ListenNowPlaying: View {
             Button { showLyrics.toggle() } label: {
                 sideBtn("歌词", "text.alignleft", on: showLyrics)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
 
             Button { listen.prev() } label: {
                 Image(systemName: "backward.end.fill")
@@ -1430,18 +1430,18 @@ struct ListenNowPlaying: View {
                     .foregroundColor(.white.opacity(0.8))
                     .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
 
             Button { listen.toggle() } label: {
                 ZStack {
-                    Circle().fill(KTV.accent).frame(width: 64, height: 64)
+                    Circle().fill(KTV.gold).frame(width: 64, height: 64)
                     Image(systemName: listen.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 24, weight: .semibold))
                         .foregroundColor(.white)
                         .offset(x: listen.isPlaying ? 0 : 1.5)
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
 
             Button { listen.next() } label: {
                 Image(systemName: "forward.end.fill")
@@ -1449,12 +1449,12 @@ struct ListenNowPlaying: View {
                     .foregroundColor(.white.opacity(0.8))
                     .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
 
             Button { showQueue = true } label: {
                 sideBtn("列表", "list.bullet", on: false)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
         }
         .padding(.top, 16)
         // 底部留一截空，让进度条和这排按键整体往下坐
@@ -1466,10 +1466,10 @@ struct ListenNowPlaying: View {
         VStack(spacing: 3) {
             Image(systemName: icon)
                 .font(.system(size: 15))
-                .foregroundColor(on ? KTV.accentFlat : Color.white.opacity(0.55))
+                .foregroundColor(on ? KTV.goldFlat : Color.white.opacity(0.55))
             Text(t)
                 .font(.system(size: 9))
-                .foregroundColor(on ? KTV.accentFlat : Color.white.opacity(0.42))
+                .foregroundColor(on ? KTV.goldFlat : Color.white.opacity(0.42))
         }
         .frame(width: 36, height: 44)
     }
@@ -1573,7 +1573,7 @@ struct ListenLyricPanel: View {
                 if !line.trans.isEmpty {
                     Text(line.trans)
                         .font(.system(size: cur ? 14.5 : 12.5))
-                        .foregroundColor(cur ? KTV.accentFlat.opacity(0.95) : Color.white.opacity(0.32))
+                        .foregroundColor(cur ? KTV.goldFlat.opacity(0.95) : Color.white.opacity(0.32))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1581,7 +1581,7 @@ struct ListenLyricPanel: View {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
         .animation(.easeInOut(duration: 0.18), value: idx)
     }
 
@@ -1690,7 +1690,7 @@ struct ListenSongActions: View {
                         .padding(.vertical, 9)
                         .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.06)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
             }
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 16).fill(KTV.panel))
@@ -1704,7 +1704,7 @@ struct ListenSongActions: View {
             VStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 15))
-                    .foregroundColor(KTV.accentFlat)
+                    .foregroundColor(KTV.goldFlat)
                 Text(title)
                     .font(.system(size: 11))
                     .foregroundColor(.white)
@@ -1713,7 +1713,7 @@ struct ListenSongActions: View {
             .padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 }
 
@@ -1778,7 +1778,7 @@ struct SwipeDeleteRow<Content: View>: View {
                             .frame(maxHeight: .infinity)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                     .background(RoundedRectangle(cornerRadius: 10)
                         .fill(Color(red: 0.82, green: 0.18, blue: 0.22)))
                 }
@@ -1910,7 +1910,7 @@ struct ListenTracksPanel: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.white.opacity(0.5))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
@@ -1960,7 +1960,7 @@ struct ListenTracksPanel: View {
                 .padding(.vertical, 5)
                 .background(Capsule().fill(Color.white.opacity(0.10)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 
     private func chipAccent(_ t: String, action: @escaping () -> Void) -> some View {
@@ -1974,9 +1974,9 @@ struct ListenTracksPanel: View {
             .foregroundColor(.white)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            .background(Capsule().fill(KTV.accent))
+            .background(Capsule().fill(KTV.gold))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 
     // MARK: 内容
@@ -2056,7 +2056,7 @@ struct ListenTracksPanel: View {
             HStack(spacing: 8) {
                 Image(systemName: selected.contains(song.bvid) ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 15))
-                    .foregroundColor(selected.contains(song.bvid) ? KTV.accentFlat : Color.white.opacity(0.35))
+                    .foregroundColor(selected.contains(song.bvid) ? KTV.goldFlat : Color.white.opacity(0.35))
                     .frame(width: 18)
                 ListenSongRow(song: song, isCurrent: isCurrent, onTap: tap)
             }

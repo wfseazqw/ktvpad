@@ -21,7 +21,7 @@ struct SettingsView: View {
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundColor(.white.opacity(0.85))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
                 Text("设置")
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundColor(.white)
@@ -54,7 +54,7 @@ struct SettingsView: View {
                                     )
                                     .foregroundColor(section == i ? .white : .white.opacity(0.6))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(KTVTapStyle())
                         }
                     }
                     .padding(.horizontal, 14)
@@ -86,7 +86,7 @@ struct SettingsView: View {
                                 }
                                 .padding(.vertical, 13)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(KTVTapStyle())
                         }
                         Spacer()
                     }
@@ -146,7 +146,7 @@ struct SettingsView: View {
             }
 
             Text("K 歌模式：点歌、看画面、切伴奏、升降调，跟以前一样。\n听歌模式：另做的一套独立界面，只拉纯音频流，不出视频画面，也不带 K 歌那些控件；省流量，专门用来听歌。")
-                .font(.system(size: 11))
+                .font(.system(size: KTV.fsBody))
                 .foregroundColor(KTV.dim)
         }
         .padding(.top, 16)
@@ -159,9 +159,9 @@ struct SettingsView: View {
             row("音量（启动时）", detail: "\(Int(store.startVolume * 100))%") {
                 HStack(spacing: 10) {
                     Button { store.startVolume = max(0, store.startVolume - 0.1) } label: { minusBox }
-                        .buttonStyle(.plain)
+                        .buttonStyle(KTVTapStyle())
                     Button { store.startVolume = min(1, store.startVolume + 0.1) } label: { plusBox }
-                        .buttonStyle(.plain)
+                        .buttonStyle(KTVTapStyle())
                 }
             }
 
@@ -188,7 +188,7 @@ struct SettingsView: View {
             }
 
             Text("第一次切伴奏会先下 28MB 的分离模型，之后离线可用；分离按 5 秒一段算，界面上会显示进度。这里只决定默认值——点“切伴奏”弹出的面板里，随时能改选人声消除（快，但会漏人声）或人声分离。\n“自动准备伴奏”只影响后台提前算：关掉以后不会偷偷跑分离，但仍然可以随时点“切伴奏”手动分离当前这首。")
-                .font(.system(size: 11))
+                .font(.system(size: KTV.fsBody))
                 .foregroundColor(KTV.dim)
         }
         .padding(.top, 16)
@@ -210,9 +210,9 @@ struct SettingsView: View {
             row("等待秒数", detail: "\(store.autoFullscreenSeconds) 秒") {
                 HStack(spacing: 10) {
                     Button { store.autoFullscreenSeconds = max(0, store.autoFullscreenSeconds - 10) } label: { minusBox }
-                        .buttonStyle(.plain)
+                        .buttonStyle(KTVTapStyle())
                     Button { store.autoFullscreenSeconds = min(300, store.autoFullscreenSeconds + 10) } label: { plusBox }
-                        .buttonStyle(.plain)
+                        .buttonStyle(KTVTapStyle())
                 }
             }
 
@@ -223,7 +223,7 @@ struct SettingsView: View {
             }
 
             Text("全屏时歌不会停，只是把点歌界面藏起来。")
-                .font(.system(size: 11))
+                .font(.system(size: KTV.fsBody))
                 .foregroundColor(KTV.dim)
         }
         .padding(.top, 16)
@@ -237,19 +237,19 @@ struct SettingsView: View {
                 Button("清空") { lib.clearFavorites() }
                     .font(.system(size: 12))
                     .foregroundColor(.white.opacity(0.6))
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
             }
             row("最近唱过", detail: "\(lib.history.count) 首") {
                 Button("清空") { lib.clearHistory() }
                     .font(.system(size: 12))
                     .foregroundColor(.white.opacity(0.6))
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
             }
             row("已点列表", detail: "\(store.queue.count) 首") {
                 Button("清空待唱") { store.clearPending() }
                     .font(.system(size: 12))
                     .foregroundColor(.white.opacity(0.6))
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
             }
         }
         .padding(.top, 16)
@@ -268,14 +268,32 @@ struct SettingsView: View {
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             infoLine("版本", versionText)
-            infoLine("歌源", "B 站公开搜索结果，不登录、不下载")
-            infoLine("音源", "360P 视频，边下边播")
-            infoLine("升降调", "±6 个半音；第一次变调会先下一条几兆的音轨，之后在同一首里来回调是秒切")
-            infoLine("原唱/伴唱", "切伴奏时用本机模型把人声拆出来（第一次下 28MB 模型），伴奏是单独一条音轨；关掉则退回左右声道消音")
-            Text("这个 App 只用来自己练歌，歌都来自 B 站公开视频，没有内置曲库。")
-                .font(.system(size: 11))
-                .foregroundColor(KTV.dim)
-                .padding(.top, 6)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("版本说明")
+                    .font(.system(size: 14))
+                    .foregroundColor(.white.opacity(0.9))
+                Text("这个 App 只用来自己练歌，没有内置曲库。K 歌和听歌是同一份安装包里的两套界面，顶部按钮随时能切。")
+                    .font(.system(size: KTV.fsBody))
+                    .foregroundColor(KTV.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 8)
+
+            VStack(alignment: .leading, spacing: 9) {
+                Text("更新内容")
+                    .font(.system(size: 14))
+                    .foregroundColor(.white.opacity(0.9))
+                changelog("1.12.57", "统一按压反馈、页面底色加层次；听歌换成金色系；关于页重写")
+                changelog("1.12.56", "开屏动画整体放慢一倍")
+                changelog("1.12.55", "开屏页加入场动画：两张模式卡左右滑入、轻微倾斜后回正")
+                changelog("1.12.54", "开屏页重做：铺音乐背景图，标题与卡片重排版")
+                changelog("1.12.53", "推荐页横幅改成连续缩放，停稳不再突然放大")
+                changelog("1.12.52", "横滑不再带动竖滚；去掉调试用的测量条")
+                changelog("1.12.51", "修 iPhone 横屏时横幅只剩上方一条能滑的问题")
+            }
+            .padding(.top, 8)
+
             // 1.12.46：扫码联系作者。图打包在 Assets 里（author_qr），黑底上套一层白底才扫得出来
             VStack(spacing: 10) {
                 Text("扫码联系作者")
@@ -290,13 +308,27 @@ struct SettingsView: View {
                     .background(Color.white)
                     .cornerRadius(10)
                 Text("微信扫码，问题直接说")
-                    .font(.system(size: 11))
+                    .font(.system(size: KTV.fsAux))
                     .foregroundColor(KTV.dim)
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 14)
         }
         .padding(.top, 16)
+    }
+
+    private func changelog(_ ver: String, _ note: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(ver)
+                .font(.system(size: KTV.fsBody, weight: .semibold))
+                .foregroundColor(KTV.goldFlat)
+                .frame(width: 62, alignment: .leading)
+            Text(note)
+                .font(.system(size: KTV.fsBody))
+                .foregroundColor(.white.opacity(0.72))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
     }
 
     // MARK: - 小组件
@@ -309,7 +341,7 @@ struct SettingsView: View {
                     .foregroundColor(.white.opacity(0.9))
                 if !detail.isEmpty {
                     Text(detail)
-                        .font(.system(size: compact ? 10 : 11))
+                        .font(.system(size: KTV.fsBody))
                         .foregroundColor(KTV.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -346,7 +378,7 @@ struct SettingsView: View {
                             .foregroundColor(selected == i ? .white : .white.opacity(0.6))
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
             }
         }
     }

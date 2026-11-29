@@ -123,7 +123,7 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             // 键盘不要参与布局：弹出来只是浮在上面，整页原地不动
             .ignoresSafeArea(.keyboard)
-            .background(KTV.bg)
+            .background(KTVBackdrop())
             // 已点：浮层。顶部让开搜索栏，宽度固定，不参与主界面布局
             if showQueue {
                 // 点别的地方就把已点面板收回去（左侧导航留出来，点它直接切页签）
@@ -237,7 +237,7 @@ struct RootView: View {
         .padding(.trailing, fixedRight)
         .padding(.top, fixedTop)
         .padding(.bottom, fixedBottom)
-        .background(KTV.bg)
+        .background(KTVBackdrop())
         // 尺寸写死成整屏；外面再套一层“铺满”的容器并把安全区忽略掉，
         // 让这层容器的左上角就是屏幕左上角，页面按左上角对齐进去 —— 不多出、不偏位
         .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
@@ -487,7 +487,7 @@ private struct SideNav: View {
                                 )
                                 .foregroundColor(tab == item ? .white : .white.opacity(0.7))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(KTVTapStyle())
                         }
                     }
                     .padding(.horizontal, 8)
@@ -563,7 +563,7 @@ private struct SideNav: View {
                         )
                         .foregroundColor(tab == item ? .white : .white.opacity(0.65))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
             }
             .padding(.top, tight ? 4 : 6)
@@ -603,7 +603,7 @@ private struct SideNav: View {
             .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.06)))
             .foregroundColor(.white.opacity(0.65))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 
     /// 换楼入口：从 1 号楼（K歌）去 2 号楼（听歌）
@@ -634,7 +634,7 @@ private struct SideNav: View {
             .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.06)))
             .foregroundColor(.white.opacity(0.65))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 }
 
@@ -673,7 +673,7 @@ private struct TopBar: View {
                             .font(.system(size: 13))
                             .foregroundColor(.white.opacity(0.3))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
             }
             .padding(.horizontal, compact ? 9 : 12)
@@ -697,7 +697,7 @@ private struct TopBar: View {
                             .foregroundColor(sourceType == i ? .white : KTV.dim)
                             .cornerRadius(7)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
             }
             .padding(2)
@@ -714,7 +714,7 @@ private struct TopBar: View {
                         .foregroundColor(.white)
                         .cornerRadius(9)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
 
                 Button(action: onSettings) {
                     Image(systemName: "gearshape")
@@ -722,7 +722,7 @@ private struct TopBar: View {
                         .frame(width: 34, height: 34)
                         .foregroundColor(.white.opacity(0.7))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
             }
         }
         .padding(.horizontal, compact ? 10 : 16)
@@ -751,13 +751,13 @@ private struct QueuePanel: View {
                 Button("清空") { store.clearPending() }
                     .font(.system(size: 12))
                     .foregroundColor(.white.opacity(0.5))
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.white.opacity(0.5))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
             }
             .padding(.top, 14)
 
@@ -856,14 +856,14 @@ private struct QueueRow: View {
                         .font(.system(size: 13))
                         .foregroundColor(.white.opacity(0.32))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
 
                 Button { store.remove(song) } label: {
                     Image(systemName: "minus.circle")
                         .font(.system(size: 13))
                         .foregroundColor(.white.opacity(0.32))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
             }
         }
         .padding(.vertical, 7)
@@ -953,7 +953,7 @@ private struct PlayerBar: View {
                             .font(.system(size: 12))
                             .foregroundColor(.white.opacity(0.6))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
                 .padding(.horizontal, compact ? 12 : 16)
                 .padding(.vertical, compact ? 8 : 14)
@@ -1064,7 +1064,7 @@ private struct PlayerBar: View {
             .background(KTV.card.opacity(0.55))
             .cornerRadius(8)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 
     /// 底栏上浮出来的小面板
@@ -1146,7 +1146,7 @@ private struct BarPanelLayer: View {
                     .foregroundColor(KTV.dim)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
             .padding(.top, 1)
         }
         .padding(14)
@@ -1192,7 +1192,7 @@ private struct BarPanelLayer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.05)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 
     private func tuningPanel() -> some View {
@@ -1239,7 +1239,7 @@ private struct BarPanelLayer: View {
                 .frame(width: 40, height: 30)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 }
 

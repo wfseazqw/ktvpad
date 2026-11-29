@@ -9,10 +9,48 @@ enum KTV {
     static let card = Color(red: 0.125, green: 0.135, blue: 0.18)
     static let cardHi = Color(red: 0.17, green: 0.18, blue: 0.235)
     static let dim = Color.white.opacity(0.45)
+    // 橙红：K 歌（动）
     static let accent = LinearGradient(
         colors: [Color(red: 1.0, green: 0.58, blue: 0.24), Color(red: 0.95, green: 0.30, blue: 0.50)],
         startPoint: .leading, endPoint: .trailing)
     static let accentFlat = Color(red: 0.98, green: 0.45, blue: 0.35)
+    // 香槟金：听歌（静）
+    static let goldFlat = Color(red: 0.85, green: 0.71, blue: 0.47)
+    static let gold = LinearGradient(
+        colors: [Color(red: 0.94, green: 0.82, blue: 0.58), Color(red: 0.74, green: 0.58, blue: 0.34)],
+        startPoint: .leading, endPoint: .trailing)
+
+    // 尺寸 / 间距 / 字号 token：新代码一律从这里取，别再写死数字
+    static let rS: CGFloat = 12
+    static let rM: CGFloat = 16
+    static let rL: CGFloat = 22
+    static let gapS: CGFloat = 8
+    static let gapM: CGFloat = 12
+    static let gapL: CGFloat = 16
+    static let fsBody: CGFloat = 12
+    static let fsAux: CGFloat = 11
+}
+
+/// 统一的按压反馈：按下缩一点、暗一点，抬手弹回
+struct KTVTapStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .animation(.easeOut(duration: 0.13), value: configuration.isPressed)
+    }
+}
+
+/// 页面底色：纯色大块容易发闷，叠一层极淡的径向光
+struct KTVBackdrop: View {
+    var body: some View {
+        ZStack {
+            KTV.bg
+            RadialGradient(colors: [Color.white.opacity(0.045), Color.clear],
+                           center: .init(x: 0.5, y: 0.32), startRadius: 0, endRadius: 720)
+        }
+        .ignoresSafeArea()
+    }
 }
 
 /// 斜切的标签块（歌星页顶部那排）
@@ -286,7 +324,7 @@ struct PlayAllButton: View {
             .background(Capsule().fill(KTV.accent))
             .foregroundColor(.white)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
     }
 }
 
@@ -312,7 +350,7 @@ struct FeedResultView: View {
                         .frame(width: 32, height: 32)
                         .foregroundColor(.white.opacity(0.8))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
 
                 Text(feed.keyword)
                     .font(.system(size: 16, weight: .semibold))
@@ -340,13 +378,13 @@ struct FeedResultView: View {
                             .font(.system(size: 14))
                             .foregroundColor(asList ? .white.opacity(0.35) : .white.opacity(0.85))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                     Button { asList = true } label: {
                         Image(systemName: "list.bullet")
                             .font(.system(size: 15))
                             .foregroundColor(asList ? .white.opacity(0.85) : .white.opacity(0.35))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
@@ -392,7 +430,7 @@ struct FeedResultView: View {
             .pullRefreshBadge()
             .padding(.bottom, 12)
         }
-        .background(KTV.bg)
+        .background(KTVBackdrop())
     }
 }
 
@@ -458,7 +496,7 @@ struct RecommendView: View {
             }
         }
         .pullRefreshBadge()
-        .background(KTV.bg)
+        .background(KTVBackdrop())
     }
 
     /// 6 个榜单在 FeedRegistry 里的键，刷新和“是不是还在刷”都用同一份
@@ -528,7 +566,7 @@ struct RecommendView: View {
                 .frame(width: 22, height: cardHeight - 60)
                 .foregroundColor(.white.opacity(enabled ? 0.7 : 0.2))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KTVTapStyle())
         .padding(.horizontal, 4)
     }
 }
@@ -1309,7 +1347,7 @@ struct SingerView: View {
                                     }
                                 )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(KTVTapStyle())
                     }
                 }
                 .padding(.horizontal, 16)
@@ -1328,7 +1366,7 @@ struct SingerView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
             }
             .padding(.horizontal, 20)
@@ -1364,7 +1402,7 @@ struct SingerView: View {
                                 .padding(.vertical, 9)
                                 .background(Capsule().fill(Color.white.opacity(0.06)))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(KTVTapStyle())
                             .id(s.name)
                         }
                     }
@@ -1380,7 +1418,7 @@ struct SingerView: View {
                 }
             }
         }
-        .background(KTV.bg)
+        .background(KTVBackdrop())
     }
 }
 
@@ -1421,7 +1459,7 @@ struct CategoryView: View {
                                 )
                                 .foregroundColor(selected == item.title ? .white : .white.opacity(0.7))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(KTVTapStyle())
                     }
                 }
                 .padding(.horizontal, 20)
@@ -1430,7 +1468,7 @@ struct CategoryView: View {
 
             CategoryListPane(keyword: keyword, asGrid: $asGrid, onPick: onPick)
         }
-        .background(KTV.bg)
+        .background(KTVBackdrop())
     }
 }
 
@@ -1475,13 +1513,13 @@ private struct CategoryListPane: View {
                             .font(.system(size: 15))
                             .foregroundColor(asGrid ? .white.opacity(0.32) : .white.opacity(0.85))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                     Button { asGrid = true } label: {
                         Image(systemName: "square.grid.2x2")
                             .font(.system(size: 14))
                             .foregroundColor(asGrid ? .white.opacity(0.85) : .white.opacity(0.32))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -1595,14 +1633,14 @@ struct PlaylistView: View {
                                 }
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(KTVTapStyle())
                     }
                 }
             }
             .padding(.horizontal, compact ? 14 : 20)
             .padding(.vertical, 18)
         }
-        .background(KTV.bg)
+        .background(KTVBackdrop())
     }
 }
 
@@ -1643,7 +1681,7 @@ struct MineView: View {
                             )
                             .foregroundColor(tab == i ? .white : .white.opacity(0.65))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(KTVTapStyle())
                 }
                 Spacer()
                 Button(tab == 0 ? "清空收藏" : "清空记录") {
@@ -1651,7 +1689,7 @@ struct MineView: View {
                 }
                 .font(.system(size: 12))
                 .foregroundColor(.white.opacity(0.45))
-                .buttonStyle(.plain)
+                .buttonStyle(KTVTapStyle())
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
@@ -1701,7 +1739,7 @@ struct MineView: View {
             }
             .pullRefreshBadge()
         }
-        .background(KTV.bg)
+        .background(KTVBackdrop())
     }
 }
 
@@ -1729,7 +1767,7 @@ struct SongTextCard: View {
                     .font(.system(size: 15))
                     .foregroundColor(isFavorite ? KTV.accentFlat : .white.opacity(0.28))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KTVTapStyle())
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 11)
