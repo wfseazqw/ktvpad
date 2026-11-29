@@ -571,20 +571,19 @@ struct BannerCard: View {
 
 /// 系统原生的横向分页容器。
 ///
-/// 1.12.7 换成了真正的横向 `UIScrollView`：拖动确实能进来，但 1.12.8 的日志给出一个更硬的结论——
+/// 1.12.7 换成真正的横向 `UIScrollView`：拖动确实能进来，但 1.12.8 的日志给出一个更硬的结论——
 /// 滚动视图自身 bounds 是 684×158（对的），而所有能拖动的手指起点都落在它最上面 30 来 pt 里，
 /// 更靠下的手指连这个视图的 hitTest 都进不来。也就是说 SwiftUI 给这个 representable 算出来的
 /// 命中矩形，跟它实际渲染出来的尺寸对不上（渲染 158，命中只有顶上一条）。
+/// 于是一直用“把拖动挂到窗口上”的办法绕开命中矩形。
 ///
-/// 那就不把触摸交给 SwiftUI 的命中：拖动和点击都挂到窗口自己身上（窗口是所有视图的祖先，
-/// 只要手指在这个 app 的屏幕上，触摸一定会送到它），再用“这一下是不是落在横幅的窗口矩形里”
-/// 当闸门；进了闸门就由我们自己改 `contentOffset`，滚到哪一页、点的是哪张卡都由我们算。
-/// 这样一来，SwiftUI 那层的命中矩形对不对都无所谓了。
+/// 1.12.47 撤掉那套窗口级手势：命中矩形在现在的布局下（宽高都给死尺寸）已经是对的，
+/// 而窗口手势在 iOS 15 的 iPad 上会被外层列表的滚动抢走——表现就是横幅滑不动、横滑还带着列表上下跑。
+/// 现在横滚交回 `UIScrollView` 自己：内容高度等于容器高度，它不认竖拖，竖滑自然交给外层列表；
+/// 横拖它自己滚，也不会带动外层。两个方向天然互不干扰。
 private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
     var onHit: ((CGPoint) -> Void)?
     var onTapIndex: ((Int) -> Void)?
-    var onDragBegin: ((CGPoint, CGFloat) -> Void)?
-    var onDragEnd: ((CGFloat, Int) -> Void)?
 
     var step: CGFloat = 0
     var sideInset: CGFloat = 0
@@ -592,20 +591,11 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
     var maxOffset: CGFloat = 0
     private(set) var manualDragging = false
 
-    private weak var panHook: UIPanGestureRecognizer?
     private weak var tapHook: UITapGestureRecognizer?
-    private var dragStart: CGFloat = 0
 
-    /// 1.12.46：方向锁。
-    /// 这条拖拽是挂在窗口上的，且跟外层竖向 ScrollView 的手势同时识别，
-    /// 结果横着滑横幅时，外层列表也跟着上下跑。这里在手指位移到 6pt 时先定死这一下的方向：
-    /// 横向占优 → 只翻页，并把外层竖滚临时停掉（顺手把它这一下已经滚掉的距离还原）；
-    /// 竖向占优 → 这一下完全不管翻页，全交给外层去滚。手指抬起后恢复外层。
-    private enum DragAxis { case undecided, horizontal, vertical }
-    private var dragAxis: DragAxis = .undecided
-    private weak var lockedScroll: UIScrollView?
-    private var lockedOffsetY: CGFloat = 0
-    private var dragLocation: CGPoint = .zero
+    /// 手指自己拖/惯性滑的这一段里，外面别去改 contentOffset；松手停稳后由 updateUIView 对齐页码
+    func beginManualDrag() { manualDragging = true }
+    func endManualDrag() { manualDragging = false }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         onHit?(point)
@@ -621,131 +611,27 @@ private final class PagerScrollView: UIScrollView, UIGestureRecognizerDelegate {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard let win = window, panHook == nil else { return }
-
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
-        pan.delegate = self
-        win.addGestureRecognizer(pan)
-        panHook = pan
-
+        guard window != nil, tapHook == nil else { return }
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.delegate = self
-        win.addGestureRecognizer(tap)
+        addGestureRecognizer(tap)
         tapHook = tap
     }
 
     deinit {
-        if let g = panHook { g.view?.removeGestureRecognizer(g) }
-        if let g = tapHook { g.view?.removeGestureRecognizer(g) }
+        if let g = tapHook { removeGestureRecognizer(g) }
     }
 
-    /// 从手指落点往上找工作区的那一个竖向 UIScrollView（外层列表），用来在这一下横滑时把它按住
-    private func outerVerticalScroll(from point: CGPoint) -> UIScrollView? {
-        guard let win = window else { return nil }
-        var v = win.hitTest(point, with: nil)
-        while let cur = v {
-            if let sv = cur as? UIScrollView, sv !== self,
-               sv.contentSize.height > sv.bounds.height + 1,
-               sv.contentSize.width <= sv.bounds.width + 1 {
-                return sv
-            }
-            v = cur.superview
-        }
-        return nil
-    }
-
-    private func lockOuterScroll(at point: CGPoint) {
-        guard lockedScroll == nil, let sv = outerVerticalScroll(from: point) else { return }
-        lockedScroll = sv
-        lockedOffsetY = sv.contentOffset.y
-        sv.isScrollEnabled = false
-        sv.setContentOffset(CGPoint(x: sv.contentOffset.x, y: lockedOffsetY), animated: false)
-    }
-
-    private func unlockOuterScroll() {
-        lockedScroll?.isScrollEnabled = true
-        lockedScroll = nil
-    }
-
+    /// 1.12.47：只挂一个点击。拖动交给 UIScrollView 自己的 pan —— 横向由它滚，
+    /// 竖向因为内容高度等于容器高度，它压根不认这个方向的拖动，竖滑自然落到外层列表。
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard isUserInteractionEnabled, !isHidden, alpha > 0.01, let win = window else { return false }
-        let p = touch.location(in: nil)
-        // 先按窗口矩形判断“有没有落在横幅这一块”
-        guard convert(bounds, to: nil).contains(p) else { return false }
-        // 关键：矩形只是坐标，不代表这块屏幕现在归横幅管。
-        // 横幅所在的页签被切走、或结果页盖在上面时，这块屏幕已经属于别的页面了，
-        // 但窗口级手势原来只看矩形，于是别的页面在这块区域里点任何东西
-        // （我的页的收藏/最近唱过、歌单广场的卡片……）都会顺带触发横幅的点击，
-        // 把“团建/情歌”写回搜索框并弹出结果页。
-        // 所以这里再问一次窗口：这一点上真正接到触摸的是不是我自己。
-        if let hit = win.hitTest(p, with: nil) {
-            return hit === self || hit.isDescendant(of: self)
-        }
-        return true
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01 else { return false }
+        return step > 0
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         return true
-    }
-
-    @objc private func handlePan(_ g: UIPanGestureRecognizer) {
-        switch g.state {
-        case .began:
-            dragAxis = .undecided
-            dragStart = contentOffset.x
-            dragLocation = g.location(in: nil)
-            manualDragging = false
-            onDragBegin?(dragLocation, dragStart)
-        case .changed:
-            let tr = g.translation(in: nil)
-            if dragAxis == .undecided {
-                let dx = abs(tr.x), dy = abs(tr.y)
-                if max(dx, dy) >= 6 {
-                    if dx > dy {
-                        dragAxis = .horizontal
-                        manualDragging = true
-                        lockOuterScroll(at: dragLocation)
-                    } else {
-                        dragAxis = .vertical
-                        manualDragging = false
-                    }
-                }
-            }
-            guard dragAxis == .horizontal else { return }
-            // 外面那层万一被 SwiftUI 又打开了滚动，这里每帧再按一次，保证这一下竖着不动
-            if let sv = lockedScroll, abs(sv.contentOffset.y - lockedOffsetY) > 0.5 {
-                sv.setContentOffset(CGPoint(x: sv.contentOffset.x, y: lockedOffsetY), animated: false)
-            }
-            let over: CGFloat = 34
-            var x = dragStart - tr.x
-            x = max(-over, min(maxOffset + over, x))
-            contentOffset = CGPoint(x: x, y: 0)
-        case .ended, .cancelled:
-            let wasHorizontal = dragAxis == .horizontal
-            dragAxis = .undecided
-            unlockOuterScroll()
-            if wasHorizontal {
-                snapTo(velocity: g.velocity(in: nil).x)
-            } else {
-                manualDragging = false
-            }
-        default:
-            break
-        }
-    }
-
-    private func snapTo(velocity: CGFloat) {
-        guard step > 0 else { return }
-        var page = contentOffset.x / step
-        if abs(velocity) > 220 {
-            page += velocity > 0 ? -0.4 : 0.4
-        }
-        let snapped = min(max(0, page.rounded()), maxOffset / step)
-        let snap = snapped * step
-        setContentOffset(CGPoint(x: snap, y: 0), animated: true)
-        manualDragging = false
-        onDragEnd?(snap, Int(snapped))
     }
 
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
@@ -775,7 +661,6 @@ private struct BannerPager: UIViewRepresentable {
     final class Coordinator: NSObject, UIScrollViewDelegate {
         var parent: BannerPager
         let host = UIHostingController(rootView: AnyView(EmptyView()))
-        private var writing = false
         var lastHitLog: TimeInterval = 0
         /// 托管内容的“渲染输入”指纹：只有它变了才重建 SwiftUI 内容。
         /// 否则每来一次 updateUIView（比如页码、圆点变化）都要把整块 1740×158 的卡片树重新构建一遍，
@@ -830,18 +715,45 @@ private struct BannerPager: UIViewRepresentable {
             )
         }
 
-        func scrollViewDidScroll(_ sv: UIScrollView) {
+        // MARK: 拖动 → 页码
+
+        func scrollViewWillBeginDragging(_ sv: UIScrollView) {
+            (sv as? PagerScrollView)?.beginManualDrag()
+        }
+
+        /// 按“卡片宽度 + 间距”对准页，而不是按容器宽度（isPagingEnabled 是按容器宽，会错位）
+        func scrollViewWillEndDragging(_ sv: UIScrollView, withVelocity velocity: CGPoint,
+                                       targetContentOffset: UnsafeMutablePointer<CGPoint>) {
             guard step > 0, !parent.banners.isEmpty else { return }
-            // 手指还在自己拖的时候不回写 SwiftUI：页码恰好在滑过一半时变化，
-            // 一旦在这里写 index，外面就会立刻重建整块卡片树 —— 表现就是“走一半卡一下”。
-            // 页码、圆点、缩小效果统一等松手那一刻再一次性对齐。
-            if let pager = sv as? PagerScrollView, pager.manualDragging { return }
+            var page = (targetContentOffset.pointee.x + velocity.x * 0.12) / step
+            page = min(max(0, page.rounded()), maxOffset / step)
+            targetContentOffset.pointee = CGPoint(x: page * step, y: 0)
+        }
+
+        func scrollViewDidEndDragging(_ sv: UIScrollView, willDecelerate decelerate: Bool) {
+            if !decelerate { finishDrag(sv) }
+        }
+
+        func scrollViewDidEndDecelerating(_ sv: UIScrollView) {
+            finishDrag(sv)
+        }
+
+        func scrollViewDidEndScrollingAnimation(_ sv: UIScrollView) {
+            syncIndex(sv)
+        }
+
+        private func finishDrag(_ sv: UIScrollView) {
+            (sv as? PagerScrollView)?.endManualDrag()
+            syncIndex(sv)
+        }
+
+        /// 停稳之后一次性把 SwiftUI 那边对齐：页码、圆点、卡片缩放都在这一刻重算，拖动中途不重建卡片树
+        private func syncIndex(_ sv: UIScrollView) {
+            guard step > 0, !parent.banners.isEmpty else { return }
             let idx = max(0, min(parent.banners.count - 1, Int((sv.contentOffset.x / step).rounded())))
-            guard !writing, idx != parent.index else { return }
-            writing = true
+            guard idx != parent.index else { return }
             DispatchQueue.main.async {
                 self.parent.index = idx
-                self.writing = false
             }
         }
 
@@ -868,8 +780,11 @@ private struct BannerPager: UIViewRepresentable {
         sv.alwaysBounceVertical = false
         sv.contentInsetAdjustmentBehavior = .never
         sv.backgroundColor = .clear
-        // 位移由窗口级手势自己写 contentOffset，不让 UIScrollView 自带的 pan 再插一手
-        sv.isScrollEnabled = false
+        // 1.12.47：横滚交给系统自己的 pan。内容高度=容器高度，所以竖拖它不认，竖向自然落到外层列表；
+        // 横拖它自己滚，也不会再带动外层。方向互不干扰，各系统版本同一套行为。
+        sv.isScrollEnabled = true
+        sv.alwaysBounceHorizontal = true
+        sv.decelerationRate = .fast
         sv.delegate = c
         syncGeometry(sv, c)
 
@@ -877,24 +792,6 @@ private struct BannerPager: UIViewRepresentable {
             guard let c = c, KTVDiag.on else { return }
             c.lastHitLog = Date().timeIntervalSince1970
             KTVLog.add(String(format: "PAGER hit p=(%.0f,%.0f)", p.x, p.y))
-        }
-        sv.onDragBegin = { [weak c] touch, offset in
-            guard let c = c, KTVDiag.on else { return }
-            let rect = KTVProbe.pagerRect
-            KTVLog.add(String(format: "PAGER drag begin offset=%.0f step=%.0f rect=(%.0f,%.0f,%.0f,%.0f) touch=(%.0f,%.0f) screen=(%.0f,%.0f)",
-                              offset, c.step, rect.origin.x, rect.origin.y, rect.width, rect.height,
-                              touch.x, touch.y,
-                              UIScreen.main.bounds.width, UIScreen.main.bounds.height))
-        }
-        sv.onDragEnd = { [weak c] snap, page in
-            if KTVDiag.on {
-                KTVLog.add(String(format: "PAGER end snap=%.0f page=%d", snap, page))
-            }
-            guard let c = c else { return }
-            if c.parent.index != page {
-                c.lastBuildKey = ""
-                c.parent.index = page
-            }
         }
         sv.onTapIndex = { [weak c] i in
             guard let c = c, i >= 0, i < c.parent.banners.count else { return }
