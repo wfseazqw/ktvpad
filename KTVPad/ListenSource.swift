@@ -349,8 +349,10 @@ final class ListenSource {
     }
 
     /// 酷我：anti.s 直接回一段纯文本的 mp3 地址（本来就是 https）
+    /// 注意走 https：App 没开明文 HTTP 许可（ATS），用 http 请求会被系统直接拦掉，
+    /// 结果就是每首取流都失败、整份列表被校验剔空。
     private func kuwoStream(_ song: Song, rid: String) async throws -> URL {
-        guard let api = URL(string: "http://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=MUSIC_\(rid)") else {
+        guard let api = URL(string: "https://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=MUSIC_\(rid)") else {
             throw ListenError.badData
         }
         let data = try await get(api, referer: "https://www.kuwo.cn/")
