@@ -126,12 +126,12 @@ final class ListenSource {
 
     // MARK: - 搜索
 
-    /// 一次取一批：网易 50 条、酷我 60 条、B 站连取 3 页（每页 20）
+    /// 一次取一批：网易 100 条（接口上限）、酷我 60 条、B 站连取 3 页（每页 20）
     func search(keyword: String, page: Int, size: Int = 30) async throws -> [Song] {
         let kw = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !kw.isEmpty else { return [] }
         switch ListenSource.current {
-        case .netease: return try await searchNetease(kw, page: page, size: max(size, 50))
+        case .netease: return try await searchNetease(kw, page: page, size: max(size, 100))
         case .kuwo: return try await searchKuwo(kw, page: page, size: 60)
         case .bili: return try await searchBili(kw, page: page)
         }
