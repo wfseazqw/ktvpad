@@ -126,12 +126,13 @@ final class ListenSource {
 
     // MARK: - 搜索
 
+    /// 一次取一批：网易 50 条、酷我 60 条、B 站连取 3 页（每页 20）
     func search(keyword: String, page: Int, size: Int = 30) async throws -> [Song] {
         let kw = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !kw.isEmpty else { return [] }
         switch ListenSource.current {
-        case .netease: return try await searchNetease(kw, page: page, size: size)
-        case .kuwo: return try await searchKuwo(kw, page: page, size: size)
+        case .netease: return try await searchNetease(kw, page: page, size: max(size, 50))
+        case .kuwo: return try await searchKuwo(kw, page: page, size: 60)
         case .bili: return try await searchBili(kw, page: page)
         }
     }
@@ -233,19 +234,28 @@ final class ListenSource {
         return out
     }
 
-    // B 站：跟 1 号楼共用那套搜索，只留 30 秒 ~ 15 分钟、不是伴奏的视频
+    // B 站：跟 1 号楼共用那套搜索。一页只给 20 条、筛完还剩十来条，所以一次连取 3 页凑够一批
     private func searchBili(_ kw: String, page: Int) async throws -> [Song] {
-        let list = try await BiliService.shared.search(keyword: kw, page: page)
         var seen = Set<String>()
         var out: [Song] = []
-        for s in list {
-            let secs = s.seconds
-            guard secs >= ListenSource.minSeconds, secs <= ListenSource.maxSeconds else { continue }
-            if Song.looksLikeAccompaniment(s.title) { continue }
-            let key = s.title.lowercased() + "|" + s.author.lowercased()
-            guard !seen.contains(key) else { continue }
-            seen.insert(key)
-            out.append(s)
+        for step in 0..<3 {
+            let list: [Song]
+            do {
+                list = try await BiliService.shared.search(keyword: kw, page: page + step)
+            } catch {
+                // 后面几页挂了不影响前面已经拿到的
+                if out.isEmpty { throw error }
+                break
+            }
+            for s in list {
+                let secs = s.seconds
+                guard secs >= ListenSource.minSeconds, secs <= ListenSource.maxSeconds else { continue }
+                if Song.looksLikeAccompaniment(s.title) { continue }
+                let key = s.title.lowercased() + "|" + s.author.lowercased()
+                guard !seen.contains(key) else { continue }
+                seen.insert(key)
+                out.append(s)
+            }
         }
         return out
     }

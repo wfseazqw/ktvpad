@@ -314,6 +314,7 @@ struct SettingsView: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(KTV.goldFlat.opacity(0.14)))
                 }
+                bullet("酷我 / B 站一次取数加量：酷我一页 60 条、B 站连取 3 页约 60 条、网易 50 条，列表不再翻到底就没")
                 bullet("新增「听歌模式 · 音乐源」：酷我 / 网易云 / B 站三选一，搜索、首页歌单、播放、歌词整条链路跟着换；换的当下正在放的歌和播放列表会清空")
                 bullet("K 歌 ↔ 听歌换模式改成两页一起整屏平移（以前只有新页面从右边盖上来，看着不齐）")
                 bullet("播放页没有歌时，“还没有在放的歌”改成居中；tab 栏上方那条多余的窄边去掉")
