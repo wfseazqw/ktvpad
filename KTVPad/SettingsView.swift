@@ -494,7 +494,7 @@ struct SettingsView: View {
     }
 
     private func radios(_ items: [String], selected: Int, onPick: @escaping (Int) -> Void) -> some View {
-        HStack(spacing: 16) {
+        HStack(spacing: compact ? 12 : 16) {
             ForEach(0..<items.count, id: \.self) { i in
                 Button { onPick(i) } label: {
                     HStack(spacing: 6) {
@@ -502,9 +502,12 @@ struct SettingsView: View {
                             .strokeBorder(selected == i ? KTV.accentFlat : Color.white.opacity(0.3),
                                           lineWidth: selected == i ? 4 : 1)
                             .frame(width: 15, height: 15)
+                        // 选项文字一律单行：右栏被左栏说明挤窄时会折成两行（网易云 / B 站 / 伴奏都遇过）
                         Text(items[i])
                             .font(.system(size: 13))
                             .foregroundColor(selected == i ? .white : .white.opacity(0.6))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
                 .buttonStyle(KTVTapStyle())

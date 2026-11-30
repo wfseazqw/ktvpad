@@ -1631,6 +1631,7 @@ struct ListenNowPlaying: View {
                             } else {
                                 disc(song)
                                     .id(song.bvid)
+                                    .offset(y: -50)   // 唱片整体上移 50pt
                                     .transition(.opacity.combined(with: .scale(scale: 0.94)))
                             }
                         }
