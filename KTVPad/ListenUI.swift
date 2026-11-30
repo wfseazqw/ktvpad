@@ -326,6 +326,8 @@ struct ListenRootView: View {
 
     @State private var tab: ListenTab = .home
     @State private var query = ""
+    /// 搜索框焦点：点完搜索 / 按换行就主动放掉，键盘跟着收起，别挡搜索结果
+    @FocusState private var searchFocused: Bool
     @State private var libraryKeyword = "热歌"
     @State private var searchTick = 0
     @State private var showList = false
@@ -721,6 +723,8 @@ struct ListenRootView: View {
             TextField("搜歌名、歌手", text: $query, onCommit: { submit() })
                 .font(.system(size: 13))
                 .foregroundColor(.white)
+                .focused($searchFocused)
+                .submitLabel(.search)
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -948,6 +952,8 @@ struct ListenRootView: View {
     }
 
     private func submit() {
+        // 先收键盘再翻结果页：不然键盘盖住搜索结果，还得再点一次换行才下去
+        searchFocused = false
         let k = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
         recordHistory(k)
