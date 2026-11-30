@@ -1409,13 +1409,20 @@ struct ListenNowPlaying: View {
     @State private var fixedH: CGFloat = 250
     /// 唱片区在整页坐标里的位置（展开歌词时用来判断滑动该给谁）
     @State private var discArea: CGRect = .zero
+    /// 一次手势只切一首：过阈值当场切完就置位，松手再清
+    @State private var swipeFired = false
 
     @Environment(\.horizontalSizeClass) private var hSize
     private var compact: Bool { hSize == .compact }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            GeometryReader { g in
+        ZStack {
+            // 背景（全屏模糊封面）钉死不跟着挪：以前是整页一起 offset，每帧都要重画 42pt 模糊 + 重算布局，
+            // 掉帧就表现成“抖着往右走”
+            backdrop
+
+            ZStack(alignment: .top) {
+                GeometryReader { g in
                 // 这一列可用高度 = 屏高 - 顶部留白；唱片区按“可用高度 - 下面那一组实测高度”算
                 // 这样无论机型多高，整列都不会超出屏幕（以前超出就被上下各摊一半，看着就是整页被拉伸）
                 let topPad = listenTopPad(insets) + 52
@@ -1499,18 +1506,23 @@ struct ListenNowPlaying: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 22)
                 .padding(.top, topPad)
+                }
+                topBar
             }
-            topBar
+            .coordinateSpace(name: "listenPage")
+            // 右滑返回：只挪这一层内容，松手弹回或滑出去
+            .offset(x: backOffset)
+            .opacity(leavingBack ? 0.72 : 1)
+            .animation(.easeOut(duration: 0.22), value: leavingBack)
+            // 整层铺满、空白也吃触摸：不铺的话顶部一行和唱片之间的空隙收不到手势
+            .contentShape(Rectangle())
+            // 播放页随处上下滑：上滑下一首、下滑上一首（横滑仍归唱片区切歌词页）
+            .simultaneousGesture(pageSwipe)
+
+            // 左缘那条单独钉在整页上：跟着页面一起挪的话，滑动中它会自己跑出左边缘
             edgeBackStrip
         }
-        .coordinateSpace(name: "listenPage")
-        // 播放页随处上下滑：上滑下一首、下滑上一首（横滑仍归唱片区切歌词页）
-        .simultaneousGesture(pageSwipe)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(backdrop)
-        // 右滑返回：整页跟着手指往右走，同时轻微变暗，松手弹回或滑出去
-        .offset(x: backOffset)
-        .opacity(1 - min(backOffset / max(UIScreen.main.bounds.width, 1), 1) * 0.28)
         .onAppear {
             refreshInsets()
             spin = listen.isPlaying && listen.current != nil
@@ -1531,23 +1543,27 @@ struct ListenNowPlaying: View {
     }
 
     /// 播放页随处上下滑：上滑切下一首、下滑切上一首
-    /// 只认“纵向为主且过了 70pt”的手势，横滑不理会（横滑留给唱片区切歌词页）；
+    /// 纵向过 55pt、且纵向是横向的 1.25 倍以上就当场切，不等松手；
     /// 歌词页展开时，面板那块还是让歌词自己滚动，别把滚动吃掉
     private var pageSwipe: some Gesture {
-        DragGesture(minimumDistance: 24, coordinateSpace: .named("listenPage"))
-            .onEnded { v in
+        DragGesture(minimumDistance: 18, coordinateSpace: .named("listenPage"))
+            .onChanged { v in
                 let dx = v.translation.width
                 let dy = v.translation.height
-                guard abs(dy) > 70, abs(dy) > abs(dx) * 1.5 else { return }
+                // 还没切过、且已经过了阈值就当场切，不再等到松手（等松手会明显偏钝）
+                guard !swipeFired else { return }
+                guard abs(dy) > 55, abs(dy) > abs(dx) * 1.25 else { return }
                 // 歌词页展开时：面板（含底下伸出的那 55pt）归歌词自己滚动，别把滚动吃掉
                 if showLyrics {
                     let y = v.startLocation.y
                     if y >= discArea.minY - 60, y <= discArea.maxY + 60 { return }
                 }
                 guard listen.current != nil else { return }
+                swipeFired = true
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 if dy < 0 { listen.next() } else { listen.prev() }
             }
+            .onEnded { _ in swipeFired = false }
     }
 
     /// 让唱片重新转起来：先在关掉动画的情况下归零，下一帧再起转，避免看到倒转回去
