@@ -1416,11 +1416,7 @@ struct ListenNowPlaying: View {
     private var compact: Bool { hSize == .compact }
 
     var body: some View {
-        ZStack {
-            // 背景（全屏模糊封面）钉死不跟着挪：以前是整页一起 offset，每帧都要重画 42pt 模糊 + 重算布局，
-            // 掉帧就表现成“抖着往右走”
-            backdrop
-
+        ZStack(alignment: .top) {
             ZStack(alignment: .top) {
                 GeometryReader { g in
                 // 这一列可用高度 = 屏高 - 顶部留白；唱片区按“可用高度 - 下面那一组实测高度”算
@@ -1467,6 +1463,8 @@ struct ListenNowPlaying: View {
                         .simultaneousGesture(
                             DragGesture(minimumDistance: 20)
                                 .onEnded { v in
+                                    // 左边缘起步的横滑是“返回”，别在这儿又翻一次唱片/歌词
+                                    guard v.startLocation.x > 24 else { return }
                                     let dx = v.translation.width
                                     let dy = v.translation.height
                                     guard abs(dx) > 55, abs(dx) > abs(dy) * 1.5 else { return }
@@ -1518,11 +1516,15 @@ struct ListenNowPlaying: View {
             .contentShape(Rectangle())
             // 播放页随处上下滑：上滑下一首、下滑上一首（横滑仍归唱片区切歌词页）
             .simultaneousGesture(pageSwipe)
-
-            // 左缘那条单独钉在整页上：跟着页面一起挪的话，滑动中它会自己跑出左边缘
-            edgeBackStrip
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // 背景必须是 background，不能当 ZStack 里的兄弟节点：兄弟节点带 ignoresSafeArea 会被撑成整屏高，
+        // 把这一页的尺寸顶出可用区域，结果底部“首页/我的”那条被挤出屏幕；background 不参与尺寸计算，
+        // 而且挂在偏移层外面，页面右滑时它不动，模糊封面不会每帧重画
+        .background(backdrop)
+        // 左缘右滑返回挂在这层外框上（外框不跟着偏移）：手指落在左边缘任意高度都接得住，
+        // 比原来那条 24pt 的透明条靠得住
+        .simultaneousGesture(backSwipe)
         .onAppear {
             refreshInsets()
             spin = listen.isPlaying && listen.current != nil
@@ -1664,52 +1666,49 @@ struct ListenNowPlaying: View {
     }
 
     /// 屏幕左边缘往右滑返回：整页跟着手指走，过了阈值顺势滑出去
-    private var edgeBackStrip: some View {
-        HStack(spacing: 0) {
-            Rectangle()
-                .fill(Color.white.opacity(0.001))
-                .frame(width: 24)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 6)
-                        .onChanged { v in
-                            guard !leavingBack, v.startLocation.x < 40 else { return }
-                            let dx = v.translation.width
-                            // 只认横向：上下滑是切歌，别把整页跟着挪一下
-                            guard dx > 0, dx >= abs(v.translation.height) else { return }
-                            backOffset = max(0, min(dx, UIScreen.main.bounds.width))
-                        }
-                        .onEnded { v in
-                            guard !leavingBack else { return }
-                            let showWidth = UIScreen.main.bounds.width
-                            if backOffset > 80 && abs(v.translation.height) < 160 {
-                                leavingBack = true
-                                withAnimation(.easeOut(duration: 0.24)) { backOffset = showWidth }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
-                                    backOffset = 0
-                                    leavingBack = false
-                                    onClose()
-                                }
-                            } else {
-                                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                                    backOffset = 0
-                                }
-                            }
-                        }
-                )
-            Spacer(minLength: 0)
-        }
-        .frame(maxHeight: .infinity)
+    /// 挂在整页外框上（外框不跟着偏移，坐标稳定），只认“从左边 44pt 以内起步、横向为主”的拖动
+    private var backSwipe: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { v in
+                guard !leavingBack, v.startLocation.x < 44 else { return }
+                let dx = v.translation.width
+                // 只认横向：上下滑是切歌，别把整页跟着挪一下
+                guard dx > 0, dx >= abs(v.translation.height) * 1.6 else { return }
+                backOffset = max(0, min(dx, UIScreen.main.bounds.width))
+            }
+            .onEnded { v in
+                guard !leavingBack, v.startLocation.x < 44 else { return }
+                let showWidth = UIScreen.main.bounds.width
+                if backOffset > 80 && abs(v.translation.height) < 160 {
+                    leavingBack = true
+                    withAnimation(.easeOut(duration: 0.24)) { backOffset = showWidth }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                        backOffset = 0
+                        leavingBack = false
+                        onClose()
+                    }
+                } else if backOffset > 0 {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                        backOffset = 0
+                    }
+                }
+            }
     }
 
     private var backdrop: some View {
         ZStack {
             KTV.bg
             if let song = listen.current {
-                CoverImage(urlString: song.cover)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .blur(radius: 42)
-                    .opacity(0.40)
+                // 封面必须钉在一个固定的盒子里：CoverImage 是 resizable + aspectRatio(.fill)，
+                // 只写 maxWidth/maxHeight 是约束不住的，它会按图片比例算出比盒子更大的尺寸，
+                // 一旦这层被拿去参与布局（放进 ZStack 当兄弟节点），整页宽度就会被它撑到屏幕之外，
+                // 结果是歌词框、进度条、底部 tab 全都被拉到屏幕外
+                Color.clear
+                    .overlay {
+                        CoverImage(urlString: song.cover)
+                            .blur(radius: 42)
+                            .opacity(0.40)
+                    }
                     .clipped()
             }
             LinearGradient(colors: [Color.black.opacity(0.30), Color.black.opacity(0.84)],
