@@ -338,8 +338,6 @@ struct ListenRootView: View {
     @State private var bottomBarH: CGFloat = 82
     /// 最近搜过的词：只留 6 个，存在本机
     @State private var history: [String] = UserDefaults.standard.stringArray(forKey: "ktv.listen.searchHistory") ?? []
-    /// 首页内容实测宽度：横竖屏卡片列数按它算，别用整屏宽（安全区一减就对不上）
-    @State private var homeW: CGFloat = 380
 
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
@@ -353,14 +351,17 @@ struct ListenRootView: View {
         ZStack(alignment: .topLeading) {
             if landscape {
                 // 横屏：导航条改到左边竖排一列，底部整条高度让给内容
+                let side = listenLandscapeSide(insets)
                 HStack(spacing: 0) {
                     landscapeRail
-                        .frame(width: 84)
+                        .frame(width: 84 + side)
                     mainColumn
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // 右边那一侧也留出来：转屏方向不同，灵动岛会落在任意一边
+                        .padding(.trailing, side)
                 }
-                // 横屏也留出底部的 home 横条，内容别压到它上面
-                .padding(.bottom, 2)
+                // 底部让出 home 横条那一条
+                .padding(.bottom, max(insets.bottom, 2))
             } else {
                 mainColumn
                     // 上边这列只留到“底部两条 + 间距”为止：内容再高也在自己里面收，不许把 tab 栏顶出去
@@ -427,6 +428,10 @@ struct ListenRootView: View {
         .onChange(of: showSettings) { open in
             if !open { refreshInsets() }
         }
+        .onChange(of: vSize) { _ in
+            // 转屏后左右两侧的安全区会变（灵动岛换边），重新量一遍
+            refreshInsets()
+        }
         .onChange(of: store.listenMode) { on in
             // 只停声，留在队列里那首的音源：切回来点播放能接着放
             if !on { listen.suspend() }
@@ -451,7 +456,7 @@ struct ListenRootView: View {
                     historyChips
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, landscape ? 8 : listenTopPad(insets) + 6)
+                .padding(.top, landscape ? listenLandscapeTop(insets) : listenTopPad(insets) + 6)
                 .padding(.bottom, 6)
             }
             tabContent
@@ -540,7 +545,8 @@ struct ListenRootView: View {
                     .padding(.bottom, 16)
             }
         }
-        .padding(.top, 8)
+        .padding(.top, listenLandscapeTop(insets))
+        .padding(.leading, listenLandscapeSide(insets))
         .frame(maxHeight: .infinity)
         .background(
             KTV.panel
@@ -595,11 +601,6 @@ struct ListenRootView: View {
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(GeometryReader { g in
-            Color.clear
-                .onAppear { homeW = g.size.width }
-                .onChange(of: g.size.width) { w in homeW = w }
-        })
     }
 
     /// 最近搜过的词条；没有就不占位置
@@ -760,41 +761,45 @@ struct ListenRootView: View {
     // MARK: 推荐歌单
 
     private var recommendRow: some View {
-        // 竖屏两行三列铺满屏宽；横屏改成一排六张，只占一行高度，把下面的榜单也露出来
+        // 竖屏三列、横屏一排六列。列宽交给网格按实际可用宽度平分，不再自己算固定宽度：
+        // 固定宽度会让内容比屏幕还宽，量出来的宽度又反过来把卡片越撑越大（横屏转回竖屏那页被撑宽就是这个）
         let gap: CGFloat = 10
         let cols = landscape ? 6 : 3
-        let avail = max(homeW - 32, 200)
-        let cardW = max(64, (avail - gap * CGFloat(cols - 1)) / CGFloat(cols))
         let imgH: CGFloat = compact ? (landscape ? 74 : 86) : 116
         return VStack(alignment: .leading, spacing: 10) {
             sectionTitle("推荐歌单")
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(cardW), spacing: gap, alignment: .leading),
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 48, maximum: .infinity),
+                                                          spacing: gap, alignment: .leading),
                                      count: cols),
                       alignment: .leading,
                       spacing: 14) {
                 ForEach(ListenCardData.all) { card in
                     Button { openList(card.keyword) } label: {
                         VStack(alignment: .leading, spacing: 6) {
-                            ZStack(alignment: .bottomLeading) {
-                                Image(card.image)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: cardW, height: imgH)
-                                    .clipped()
+                            // 宽度由格子给、高度钉死：图片放在 overlay 里再裁，不许它自己报尺寸把格子撑开
+                            Color.clear
+                                .frame(height: imgH)
+                                .overlay {
+                                    Image(card.image)
+                                        .resizable()
+                                        .scaledToFill()
+                                }
                                 // 左下角压深一点，字才看得清
-                                LinearGradient(colors: [Color.black.opacity(0.6),
-                                                        Color.black.opacity(0.06)],
-                                               startPoint: .bottomLeading,
-                                               endPoint: .topTrailing)
-                                Text(card.mark)
-                                    .font(.system(size: compact ? 19 : 24, weight: .heavy))
-                                    .foregroundColor(.white)
-                                    .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
-                                    .padding(9)
-                            }
-                            .frame(width: cardW, height: imgH)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 3)
+                                .overlay {
+                                    LinearGradient(colors: [Color.black.opacity(0.6),
+                                                            Color.black.opacity(0.06)],
+                                                   startPoint: .bottomLeading,
+                                                   endPoint: .topTrailing)
+                                }
+                                .overlay(alignment: .bottomLeading) {
+                                    Text(card.mark)
+                                        .font(.system(size: compact ? 19 : 24, weight: .heavy))
+                                        .foregroundColor(.white)
+                                        .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
+                                        .padding(9)
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 3)
 
                             Text(card.title)
                                 .font(.system(size: 12, weight: .medium))
@@ -805,7 +810,8 @@ struct ListenRootView: View {
                                 .foregroundColor(KTV.dim)
                                 .lineLimit(1)
                         }
-                        .frame(width: cardW, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(KTVTapStyle())
                 }
@@ -945,6 +951,10 @@ struct ListenRootView: View {
 
     private func refreshInsets() {
         listenApplyInsets { e in insets = e }
+        // 刚转屏那一下窗口安全区还是旧的（左右 0、顶部老值），等布局跑完再量一次
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            listenApplyInsets { e in insets = e }
+        }
     }
 }
 
@@ -1016,8 +1026,9 @@ struct ListenLibraryTab: View {
                 }
                 .buttonStyle(KTVTapStyle())
             }
-            .padding(.horizontal, 16)
-            .padding(.top, landscape ? 8 : listenTopPad(insets) + 10)
+            .padding(.leading, 16 + (landscape ? listenLandscapeSide(insets) : 0))
+            .padding(.trailing, 16 + (landscape ? listenLandscapeSide(insets) : 0))
+            .padding(.top, landscape ? listenLandscapeTop(insets) : listenTopPad(insets) + 10)
             .padding(.bottom, 10)
 
             listArea
@@ -1214,7 +1225,7 @@ struct ListenMineTab: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, landscape ? 8 : listenTopPad(insets) + 4)
+                .padding(.top, landscape ? listenLandscapeTop(insets) : listenTopPad(insets) + 4)
                 .padding(.bottom, 12)
             } else {
                 VStack(alignment: .leading, spacing: 16) {
@@ -1684,6 +1695,10 @@ struct ListenNowPlaying: View {
         .onChange(of: listen.current?.bvid) { _ in
             if let song = listen.current { ensurePreviewLyrics(song) }
         }
+        .onChange(of: vSize) { _ in
+            // 转屏：顶部和两侧的安全区都变了，重新量
+            refreshInsets()
+        }
         .onChange(of: listen.isPlaying) { playing in
             spin = playing && listen.current != nil
         }
@@ -1698,9 +1713,11 @@ struct ListenNowPlaying: View {
     /// 屏幕高度只有 400 出头，所以唱片区做成正方形撑满左半，右边一列从上往下排
     private var landscapeContent: some View {
         GeometryReader { g in
-            let padTop: CGFloat = 50
+            let side = listenLandscapeSide(insets)
+            // 顶部让过状态栏那一带，并给上面那颗收藏键留位置
+            let padTop = listenLandscapeTop(insets) + 38
             let padBottom: CGFloat = 10
-            let side = max(180, min(g.size.height - padTop - padBottom, (g.size.width - 36) * 0.5))
+            let sideBox = max(180, min(g.size.height - padTop - padBottom, (g.size.width - 36 - side * 2) * 0.5))
             HStack(alignment: .center, spacing: 18) {
                 ZStack {
                     if let song = listen.current {
@@ -1714,7 +1731,7 @@ struct ListenNowPlaying: View {
                                              })
                                 .transition(.opacity.combined(with: .offset(y: 16)))
                         } else {
-                            disc(song, size: side * 0.82)
+                            disc(song, size: sideBox * 0.82)
                                 .id(song.bvid)
                                 .transition(.opacity.combined(with: .scale(scale: 0.94)))
                         }
@@ -1729,7 +1746,7 @@ struct ListenNowPlaying: View {
                         }
                     }
                 }
-                .frame(width: side, height: side)
+                .frame(width: sideBox, height: sideBox)
                 .animation(.easeInOut(duration: 0.34), value: listen.current?.bvid)
                 .animation(.easeInOut(duration: 0.30), value: showLyrics)
                 .contentShape(Rectangle())
@@ -1764,7 +1781,8 @@ struct ListenNowPlaying: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.horizontal, 18)
+            .padding(.leading, 18 + side)
+            .padding(.trailing, 18 + side)
             .padding(.top, padTop)
             .padding(.bottom, padBottom)
         }
@@ -1958,8 +1976,9 @@ struct ListenNowPlaying: View {
             }
             .buttonStyle(KTVTapStyle())
         }
-        .padding(.horizontal, 22)
-        .padding(.top, landscape ? 10 : listenTopPad(insets) + 8)
+        .padding(.leading, 22 + (landscape ? listenLandscapeSide(insets) : 0))
+        .padding(.trailing, 22 + (landscape ? listenLandscapeSide(insets) : 0))
+        .padding(.top, landscape ? listenLandscapeTop(insets) : listenTopPad(insets) + 8)
     }
 
     private func disc(_ song: Song, size: CGFloat? = nil) -> some View {
@@ -2128,6 +2147,9 @@ struct ListenNowPlaying: View {
 
     private func refreshInsets() {
         listenApplyInsets { e in insets = e }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            listenApplyInsets { e in insets = e }
+        }
     }
 }
 
@@ -2934,6 +2956,20 @@ func listenTopPad(_ insets: EdgeInsets) -> CGFloat {
 func listenBottomPad(_ insets: EdgeInsets) -> CGFloat {
     if insets.bottom > 1 { return insets.bottom }
     return UIDevice.current.userInterfaceIdiom == .pad ? 12 : 34
+}
+
+/// 横屏时左右两侧要留出来的宽度：灵动岛、屏幕圆角都在这一条上。
+/// 转屏方向不同，灵动岛会落在左边或右边，所以两边都留；量不到安全区就按机型给个保底
+func listenLandscapeSide(_ insets: EdgeInsets) -> CGFloat {
+    let v = max(insets.left, insets.right)
+    if v > 1 { return v }
+    return UIDevice.current.userInterfaceIdiom == .pad ? 20 : 48
+}
+
+/// 横屏顶部的留白：状态栏那一带（时间在左上角）。量到安全区就用它，量不到给保底，别让内容贴着顶边
+func listenLandscapeTop(_ insets: EdgeInsets) -> CGFloat {
+    if insets.top > 1 { return min(insets.top + 4, 26) }
+    return 12
 }
 
 // MARK: - 安全区（窗口的 safeAreaInsets 有几次会先返回 0，量到 0 就隔一会儿再量）

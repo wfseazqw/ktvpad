@@ -13,6 +13,9 @@ struct SettingsView: View {
     /// 进设置页时从右边滑进来
     @State private var entered = false
 
+    /// 横屏时左右两侧的留白（灵动岛那一块），从窗口安全区量
+    @State private var sidePad: CGFloat = 0
+
     @Environment(\.horizontalSizeClass) private var hSize
     @Environment(\.verticalSizeClass) private var vSize
     private var compact: Bool { hSize == .compact }
@@ -35,7 +38,8 @@ struct SettingsView: View {
                     .foregroundColor(.white)
                 Spacer()
             }
-            .padding(.horizontal, 18)
+            .padding(.leading, 18 + sidePad)
+            .padding(.trailing, 18 + sidePad)
             .padding(.vertical, 14)
 
             Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
@@ -100,7 +104,8 @@ struct SettingsView: View {
                         }
                         Spacer()
                     }
-                    .padding(.horizontal, wideLayout && compact ? 14 : 20)
+                    .padding(.leading, (wideLayout && compact ? 14 : 20) + sidePad)
+                    .padding(.trailing, wideLayout && compact ? 14 : 20)
                     .padding(.top, wideLayout && compact ? 14 : 28)
                     .frame(width: compact ? 130 : 190)
 
@@ -115,6 +120,8 @@ struct SettingsView: View {
                                 .padding(.vertical, wideLayout && compact ? 16 : 24)
                             Spacer(minLength: 0)
                         }
+                        // 横屏右边那一侧（灵动岛会落在任意一边）也留出来
+                        .padding(.trailing, sidePad)
                     }
                 }
             }
@@ -125,6 +132,7 @@ struct SettingsView: View {
         .opacity(entered ? 1 : 0)
         .offset(x: entered ? 0 : 26)
         .onAppear {
+            refreshSidePad()
             guard !entered else { return }
             if UIAccessibility.isReduceMotionEnabled {
                 entered = true
@@ -132,6 +140,16 @@ struct SettingsView: View {
                 withAnimation(.easeOut(duration: 0.26)) { entered = true }
             }
         }
+        .onChange(of: vSize) { _ in refreshSidePad() }
+    }
+
+    /// 横竖屏切了以后重新量一遍两侧留白（刚转过去那一下安全区还是旧的，隔一点再量一次）
+    private func refreshSidePad() {
+        let apply = {
+            if let s = listenWindowInsets() { sidePad = max(s.left, s.right) }
+        }
+        apply()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: apply)
     }
 
     @ViewBuilder private var sectionContent: some View {
@@ -301,16 +319,18 @@ struct SettingsView: View {
                 .font(.system(size: KTV.fsBody))
                 .foregroundColor(KTV.dim)
 
-            noteCard("K 歌模式（1 号楼）", [
-                "顶栏五个页签：推荐 / 歌星 / 分类 / 歌单 / 我的；最上面那条框直接输入歌名或歌星，回车出结果。",
+            noteCard("K 歌模式", [
+                "顶栏五个页签：推荐 / 歌星 / 分类 / 歌单 / 我的；最上面那条框直接输入歌名或歌星，回车出结果。顶栏右边还有「伴奏 / 原唱 / 不限」三选一，决定搜出来的歌是哪一类。",
                 "点一首歌就是「点歌」，进已点列表。",
-                "底栏五颗键：重唱（这首从头来）、切歌（下一首）、调音（音量 ±、音调 ±）、已点（看队列）、全屏。",
+                "底部播放条那一排键：暂停 / 继续、重唱、切歌、切伴奏、静音、调音、收藏、已点、全屏（屏幕窄的时候这一排可以左右滑）。「调音」面板里是音量和音调，各一对 －＋，能整首升降半音。",
+                "★ 伴奏键会按当前这首变：原唱版显示「切伴奏」，伴奏版显示「切原唱」，已经在伴奏里显示「还原人声」。点「切伴奏」会先让你选方式：「人声消除」左右声道相消、秒切，但会漏一点人声；「人声分离」在本机把原唱音轨拆成人声和伴奏，最干净，第一次要算一会儿（先下 28MB 的模型，之后离线能用）。",
+                "★ 设置 → 播放设置里「自动准备伴奏」开着，会把已点列表里后面三首提前分离好，轮到它直接是伴奏；只想听歌就关掉，省电。分离出来的伴奏只留最近 6 首。",
                 "★ 已点列表里点某一首，会弹出「播放 / 下一首播放 / 删除」，插队用「下一首播放」。",
                 "★ 全屏之后轻点一下屏幕就回到点歌界面，歌不会停。",
                 "右上角「设置」「去听歌」随时换另一套界面。"
             ])
 
-            noteCard("听歌模式（2 号楼）", [
+            noteCard("听歌模式", [
                 "首页：搜索框 + 最近搜过的词 + 6 张推荐歌单卡 + 3 个榜单；点卡片或榜单就进「歌曲列表」。",
                 "★ 歌曲列表右上角「全部播放」把整份列表当成播放队列，适合连着听一整份榜单。",
                 "播放页：右上角爱心收藏；进度条左上那颗小图标切播放方式（列表循环 / 单曲循环 / 顺序 / 随机）；进度条可以直接拖。",
