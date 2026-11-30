@@ -8,13 +8,16 @@ struct SettingsView: View {
     /// 换音源后要立刻反映到这颗三选一上
     @ObservedObject private var listen = ListenStore.shared
 
-    private let sections = ["模式", "播放设置", "全屏", "数据", "关于"]
+    private let sections = ["模式", "播放设置", "全屏", "数据", "说明", "关于"]
     @State private var section = 0
     /// 进设置页时从右边滑进来
     @State private var entered = false
 
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     private var compact: Bool { hSize == .compact }
+    /// 横屏时高度只有 400 出头，横向放不下列表：直接用左边竖排那套
+    private var wideLayout: Bool { !compact || vSize == .compact }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,7 +40,7 @@ struct SettingsView: View {
 
             Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
 
-            if compact {
+            if compact && vSize != .compact {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(0..<sections.count, id: \.self) { i in
@@ -70,8 +73,10 @@ struct SettingsView: View {
 
                 ScrollView {
                     sectionContent
+                        .frame(maxWidth: 640, alignment: .leading)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 18)
+                        .frame(maxWidth: .infinity)
                 }
             } else {
                 HStack(spacing: 0) {
@@ -95,16 +100,21 @@ struct SettingsView: View {
                         }
                         Spacer()
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 28)
-                    .frame(width: 190)
+                    .padding(.horizontal, wideLayout && compact ? 14 : 20)
+                    .padding(.top, wideLayout && compact ? 14 : 28)
+                    .frame(width: compact ? 130 : 190)
 
                     Rectangle().fill(Color.white.opacity(0.07)).frame(width: 1)
 
                     ScrollView {
-                        sectionContent
-                            .padding(.horizontal, 26)
-                            .padding(.vertical, 24)
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            sectionContent
+                                .frame(maxWidth: 780, alignment: .leading)
+                                .padding(.horizontal, wideLayout && compact ? 18 : 26)
+                                .padding(.vertical, wideLayout && compact ? 16 : 24)
+                            Spacer(minLength: 0)
+                        }
                     }
                 }
             }
@@ -139,6 +149,7 @@ struct SettingsView: View {
                 case 1: playSection
                 case 2: fullscreenSection
                 case 3: dataSection
+                case 4: notesSection
                 default: aboutSection
                 }
             }
@@ -282,6 +293,73 @@ struct SettingsView: View {
         .padding(.top, 16)
     }
 
+    // MARK: - 说明（每个板块怎么用、哪些容易忽略）
+
+    private var notesSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("按板块说怎么用。带 ★ 的是容易没注意到的功能。")
+                .font(.system(size: KTV.fsBody))
+                .foregroundColor(KTV.dim)
+
+            noteCard("K 歌模式（1 号楼）", [
+                "顶栏五个页签：推荐 / 歌星 / 分类 / 歌单 / 我的；最上面那条框直接输入歌名或歌星，回车出结果。",
+                "点一首歌就是「点歌」，进已点列表。",
+                "底栏五颗键：重唱（这首从头来）、切歌（下一首）、调音（音量 ±、音调 ±）、已点（看队列）、全屏。",
+                "★ 已点列表里点某一首，会弹出「播放 / 下一首播放 / 删除」，插队用「下一首播放」。",
+                "★ 全屏之后轻点一下屏幕就回到点歌界面，歌不会停。",
+                "右上角「设置」「去听歌」随时换另一套界面。"
+            ])
+
+            noteCard("听歌模式（2 号楼）", [
+                "首页：搜索框 + 最近搜过的词 + 6 张推荐歌单卡 + 3 个榜单；点卡片或榜单就进「歌曲列表」。",
+                "★ 歌曲列表右上角「全部播放」把整份列表当成播放队列，适合连着听一整份榜单。",
+                "播放页：右上角爱心收藏；进度条左上那颗小图标切播放方式（列表循环 / 单曲循环 / 顺序 / 随机）；进度条可以直接拖。",
+                "★ 播放页整页上下滑切歌：上滑下一首、下滑上一首，空白处也能滑。",
+                "★ 播放页左右滑：左滑展开整页歌词，右滑回唱片。",
+                "★ 从屏幕最左边往右滑返回首页（横屏时同样在页面左边缘）。",
+                "★ 歌词页点某一句跳那一段；底部「快 1s / 快 0.1s / 慢 0.1s / 慢 1s」给这首歌调歌词提前量（按歌曲记住），「复位」清零。",
+                "我的：收藏、最近播放、播放列表；收藏和最近都能展开，最近还能按歌名 / 歌手排序。"
+            ])
+
+            noteCard("横屏", [
+                "两个模式都能横着用。听歌模式横屏时导航改到左侧竖排，播放页是「左唱片（或整页歌词）/ 右歌名、歌词、进度、按键」两栏；K 歌模式横屏和竖屏同一种排法，只是更宽。"
+            ])
+
+            noteCard("通用", [
+                "换模式时两个播放器各自独立，切过去时另一边正在放的歌会先停。",
+                "★ 设置里「自动播放」开着：进 K 歌接着唱已点列表那首，进听歌接着放上次那首。",
+                "★ 听歌曲库在「设置 → 模式 → 听歌模式 · 音乐源」换（酷我 / 网易云 / B 站），换的当下会清空正在放的歌和播放列表。",
+                "★ 退到后台、锁屏也会继续放。",
+                "「设置 → 数据」可一键清空收藏 / 最近 / 已点。",
+                "「设置 → 关于」有版本号、本版更新说明和作者二维码。"
+            ])
+        }
+        .padding(.top, 16)
+    }
+
+    private func noteCard(_ title: String, _ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(KTV.goldFlat)
+            ForEach(lines, id: \.self) { line in
+                HStack(alignment: .top, spacing: 7) {
+                    Text(line.hasPrefix("★") ? "★" : "·")
+                        .font(.system(size: 10))
+                        .foregroundColor(line.hasPrefix("★") ? KTV.goldFlat : Color.white.opacity(0.35))
+                        .padding(.top, 2)
+                    Text(line.hasPrefix("★") ? String(line.dropFirst()) : line)
+                        .font(.system(size: KTV.fsBody))
+                        .foregroundColor(.white.opacity(0.78))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(KTV.card.opacity(0.55)))
+    }
+
     // MARK: - 关于
 
     /// 版本号直接读包里的 Info.plist，不写死：以后每次改版本号这里自动跟着变
@@ -301,34 +379,28 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             infoLine("版本", versionText)
 
-            // 只留“当前版本更新了什么”，旧的版本说明和更新列表都撤了
+            // 只显示“当前这一版改了什么”：说明内容在 ReleaseNotes 里，发版时整组替换，不往下累加
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 8) {
                     Text("更新说明")
                         .font(.system(size: 14))
                         .foregroundColor(.white.opacity(0.9))
-                    Text(shortVersion)
+                    Text(ReleaseNotes.version)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(KTV.goldFlat)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(KTV.goldFlat.opacity(0.14)))
                 }
-                bullet("修掉播放页整页被撑宽、内容跑出屏幕：模糊封面（等比 fill 的图）不再参与布局，歌词框 / 进度条 / 循环按钮 / 底部 tab 都回到屏幕内；底部「首页 / 我的」也回来了")
-                bullet("左缘右滑返回重新可靠：手势挂到整页外框上，从左边 44pt 内任意高度起步都接得住（原来是 24pt 透明条，容易被内容层抢走）")
-                bullet("上下滑切歌更跟手：整列铺满触摸（空白处也能滑）、阈值 70→55pt、斜一点也认，过阈值当场切不再等松手")
-                bullet("修掉左缘右滑返回“抖着往右走”：模糊背景和左缘手势层不再跟着整页偏移，拖动期间也不再逐帧改暗度，只挪内容那一层")
-                bullet("听歌播放页整页支持上下滑切歌：页面上任何位置上滑切下一首、下滑切上一首（纵向过 70pt 才认，横滑仍是唱片/歌词来回切；展开歌词时面板那块留给歌词滚动）")
-                bullet("网易云一次取到接口上限 100 条（原来 50），结果多的关键词列表直接翻倍；结果本来就少的关键词（如“热歌”全网只有几十条）不会再涨")
-                bullet("修掉选酷我时一首歌都拿不到的问题：酷我取直链的接口改成 https（原来走的明文 http 被系统 ATS 拦了，逐首校验全部失败、整份列表被剔空）")
-                bullet("酷我 / B 站一次取数加量：酷我一页 60 条、B 站连取 3 页约 60 条、网易 50 条，列表不再翻到底就没")
-                bullet("新增「听歌模式 · 音乐源」：酷我 / 网易云 / B 站三选一，搜索、首页歌单、播放、歌词整条链路跟着换；换的当下正在放的歌和播放列表会清空")
-                bullet("K 歌 ↔ 听歌换模式改成两页一起整屏平移（以前只有新页面从右边盖上来，看着不齐）")
-                bullet("播放页没有歌时，“还没有在放的歌”改成居中；tab 栏上方那条多余的窄边去掉")
-                bullet("底部「迷你播放条 + tab 栏」钉在屏幕最底部，首页 / 播放 / 我的三页位置完全一致")
-                bullet("播放页整列按实际可用高度排布，不再超出屏幕被上下各摊一半（整页不再被拉伸）")
-                bullet("歌词面板的底边往下延伸 55pt，展开整页歌词时下边不再空一条，面板也不会压到歌名")
-                bullet("修掉从歌词页关回唱片页后黑胶唱片不再旋转的问题")
+                if ReleaseNotes.version == shortVersion {
+                    ForEach(ReleaseNotes.lines, id: \.self) { line in
+                        bullet(line)
+                    }
+                } else {
+                    Text("当前安装的是 v\(shortVersion)，本版没有单独登记更新说明。")
+                        .font(.system(size: KTV.fsBody))
+                        .foregroundColor(KTV.dim)
+                }
             }
             .padding(.top, 8)
 

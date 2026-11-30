@@ -338,49 +338,36 @@ struct ListenRootView: View {
     @State private var bottomBarH: CGFloat = 82
     /// 最近搜过的词：只留 6 个，存在本机
     @State private var history: [String] = UserDefaults.standard.stringArray(forKey: "ktv.listen.searchHistory") ?? []
+    /// 首页内容实测宽度：横竖屏卡片列数按它算，别用整屏宽（安全区一减就对不上）
+    @State private var homeW: CGFloat = 380
 
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     private var compact: Bool { hSize == .compact }
+    /// 手机横屏（竖向 sizeClass 变 compact）：听歌模式横屏走“左竖排导航 + 内容占满高度”的排法
+    private var landscape: Bool { vSize == .compact }
 
     private let quickWords = ["热歌", "华语", "经典老歌", "情歌", "DJ", "新年"]
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            VStack(spacing: 8) {
-                if tab == .home {
-                    // 搜歌的框钉在顶部，滚动时不跟着走
-                    VStack(spacing: 8) {
-                        header
-                        searchBox
-                        historyChips
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, listenTopPad(insets) + 6)
-                    .padding(.bottom, 6)
+            if landscape {
+                // 横屏：导航条改到左边竖排一列，底部整条高度让给内容
+                HStack(spacing: 0) {
+                    landscapeRail
+                        .frame(width: 84)
+                    mainColumn
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                tabContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // 横屏也留出底部的 home 横条，内容别压到它上面
+                .padding(.bottom, 2)
+            } else {
+                mainColumn
+                    // 上边这列只留到“底部两条 + 间距”为止：内容再高也在自己里面收，不许把 tab 栏顶出去
+                    // 播放页底下没有迷你播放条，就不留那 8pt，免得 tab 栏上方多露出细窄一条
+                    .padding(.bottom, tab == .playing ? bottomBarH : bottomBarH + 8)
+                bottomStack
             }
-            // 上边这列只留到“底部两条 + 间距”为止：内容再高也在自己里面收，不许把 tab 栏顶出去
-            // 播放页底下没有迷你播放条，就不留那 8pt，免得 tab 栏上方多露出细窄一条
-            .padding(.bottom, tab == .playing ? bottomBarH : bottomBarH + 8)
-
-            // 迷你播放条 + tab 栏：钉在屏幕最底下，首页 / 播放 / 我的三页永远同一位置
-            VStack(spacing: 8) {
-                if tab != .playing {
-                    miniBar
-                        .padding(.horizontal, 12)
-                }
-                tabBar
-            }
-            .background(GeometryReader { g in
-                Color.clear.preference(key: BottomBarHKey.self, value: g.size.height)
-            })
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .onPreferenceChange(BottomBarHKey.self) { h in
-                if abs(h - bottomBarH) > 0.5 { bottomBarH = h }
-            }
-
             if showList {
                 Group {
                     ListenLibraryTab(insets: insets,
@@ -451,6 +438,119 @@ struct ListenRootView: View {
         }
     }
 
+    // MARK: 版面
+
+    /// 主内容列：首页那张搜索框钉在顶部，下面按板块换内容
+    private var mainColumn: some View {
+        VStack(spacing: 8) {
+            if tab == .home {
+                // 搜歌的框钉在顶部，滚动时不跟着走
+                VStack(spacing: landscape ? 6 : 8) {
+                    header
+                    searchBox
+                    historyChips
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, landscape ? 8 : listenTopPad(insets) + 6)
+                .padding(.bottom, 6)
+            }
+            tabContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// 竖屏：迷你播放条 + tab 栏，钉在屏幕最底下
+    private var bottomStack: some View {
+        VStack(spacing: 8) {
+            if tab != .playing {
+                miniBar
+                    .padding(.horizontal, 12)
+            }
+            tabBar
+        }
+        .background(GeometryReader { g in
+            Color.clear.preference(key: BottomBarHKey.self, value: g.size.height)
+        })
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .onPreferenceChange(BottomBarHKey.self) { h in
+            if abs(h - bottomBarH) > 0.5 { bottomBarH = h }
+        }
+    }
+
+    /// 横屏：左侧竖排导航（上排三个板块、下排迷你播放的三颗键）
+    private var landscapeRail: some View {
+        VStack(spacing: 0) {
+            ForEach(ListenTab.allCases) { t in
+                Button { pickTab(t) } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: t.icon)
+                            .font(.system(size: 18))
+                            .foregroundColor(tab == t ? KTV.goldFlat : Color.white.opacity(0.38))
+                            .scaleEffect(tab == t ? 1.06 : 1)
+                        Text(t.rawValue)
+                            .font(.system(size: 10))
+                            .foregroundColor(tab == t ? .white : Color.white.opacity(0.38))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(KTVTapStyle())
+            }
+
+            Spacer(minLength: 0)
+
+            if let song = listen.current {
+                VStack(spacing: 10) {
+                    Button { tab = .playing } label: {
+                        CoverImage(urlString: song.cover)
+                            .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(KTVTapStyle())
+
+                    Button { listen.toggle() } label: {
+                        Image(systemName: listen.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 15))
+                            .foregroundColor(.white)
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(Color.white.opacity(0.10)))
+                    }
+                    .buttonStyle(KTVTapStyle())
+
+                    Button { listen.next() } label: {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(.white.opacity(0.8))
+                    }
+                    .buttonStyle(KTVTapStyle())
+
+                    Button { showQueue = true } label: {
+                        Image(systemName: "list.bullet")
+                            .font(.system(size: 14))
+                            .foregroundColor(.white.opacity(0.8))
+                    }
+                    .buttonStyle(KTVTapStyle())
+                }
+                .padding(.bottom, 12)
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: 14))
+                    .foregroundColor(KTV.dim)
+                    .padding(.bottom, 16)
+            }
+        }
+        .padding(.top, 8)
+        .frame(maxHeight: .infinity)
+        .background(
+            KTV.panel
+                .overlay(alignment: .trailing) {
+                    Rectangle().fill(Color.white.opacity(0.06)).frame(width: 1)
+                }
+                .ignoresSafeArea()
+        )
+    }
+
     // MARK: 板块切换
 
     @ViewBuilder private var tabContent: some View {
@@ -478,7 +578,7 @@ struct ListenRootView: View {
 
     private var homeScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: landscape ? 12 : 18) {
                 chips
                 recommendRow
                 rankBlock
@@ -495,6 +595,11 @@ struct ListenRootView: View {
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { homeW = g.size.width }
+                .onChange(of: g.size.width) { w in homeW = w }
+        })
     }
 
     /// 最近搜过的词条；没有就不占位置
@@ -655,14 +760,16 @@ struct ListenRootView: View {
     // MARK: 推荐歌单
 
     private var recommendRow: some View {
-        // 两行三列：6 张卡铺满屏宽，不再横滑
+        // 竖屏两行三列铺满屏宽；横屏改成一排六张，只占一行高度，把下面的榜单也露出来
         let gap: CGFloat = 10
-        let cardW = max(86, (UIScreen.main.bounds.width - 32 - gap * 2) / 3)
-        let imgH: CGFloat = compact ? 86 : 116
+        let cols = landscape ? 6 : 3
+        let avail = max(homeW - 32, 200)
+        let cardW = max(64, (avail - gap * CGFloat(cols - 1)) / CGFloat(cols))
+        let imgH: CGFloat = compact ? (landscape ? 74 : 86) : 116
         return VStack(alignment: .leading, spacing: 10) {
             sectionTitle("推荐歌单")
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(cardW), spacing: gap, alignment: .leading),
-                                     count: 3),
+                                     count: cols),
                       alignment: .leading,
                       spacing: 14) {
                 ForEach(ListenCardData.all) { card in
@@ -859,6 +966,10 @@ struct ListenLibraryTab: View {
     @State private var errorText = ""
     @State private var pending: Song?
 
+    @Environment(\.verticalSizeClass) private var vSize
+    /// 横屏：整屏 852 宽，列表拉满会一条条横穿全屏，收窄居中
+    private var landscape: Bool { vSize == .compact }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 10) {
@@ -906,11 +1017,13 @@ struct ListenLibraryTab: View {
                 .buttonStyle(KTVTapStyle())
             }
             .padding(.horizontal, 16)
-            .padding(.top, listenTopPad(insets) + 10)
+            .padding(.top, landscape ? 8 : listenTopPad(insets) + 10)
             .padding(.bottom, 10)
 
             listArea
         }
+        // 横屏时把这一页收窄居中，行不要横穿整块屏幕
+        .frame(maxWidth: landscape ? 720 : .infinity)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(KTVBackdrop())
         .onAppear { ensureLoaded() }
@@ -1066,6 +1179,9 @@ struct ListenMineTab: View {
 
     @ObservedObject private var listen = ListenStore.shared
 
+    @Environment(\.verticalSizeClass) private var vSize
+    private var landscape: Bool { vSize == .compact }
+
     /// 最近播放的排序方式：0 最近听的、1 按歌名、2 按歌手
     @State private var recentSort = 0
     /// 收藏 / 最近播放默认收起，只显示「N 首」，点一下展开
@@ -1076,22 +1192,48 @@ struct ListenMineTab: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                profile
-                stats
-                entries
-                favoritesBlock
-                recentAll
-                Text("版本 \(versionText)")
-                    .font(.system(size: 10))
-                    .foregroundColor(.white.opacity(0.30))
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.top, 10)
+            if landscape {
+                // 横屏分两栏：左边是头像 / 统计 / 入口，右边是收藏与最近播放，别让一列长得没底
+                HStack(alignment: .top, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        profile
+                        stats
+                        entries
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        favoritesBlock
+                        recentAll
+                        Text("版本 \(versionText)")
+                            .font(.system(size: 10))
+                            .foregroundColor(.white.opacity(0.30))
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.top, 4)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, landscape ? 8 : listenTopPad(insets) + 4)
+                .padding(.bottom, 12)
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
+                    profile
+                    stats
+                    entries
+                    favoritesBlock
+                    recentAll
+                    Text("版本 \(versionText)")
+                        .font(.system(size: 10))
+                        .foregroundColor(.white.opacity(0.30))
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.top, 10)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, listenTopPad(insets) + 10)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, listenTopPad(insets) + 10)
-            .padding(.bottom, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .overlay {
             if let s = pending {
@@ -1413,12 +1555,19 @@ struct ListenNowPlaying: View {
     @State private var swipeFired = false
 
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     private var compact: Bool { hSize == .compact }
+    /// 手机横屏：播放页改成左唱片/右信息的两栏
+    private var landscape: Bool { vSize == .compact }
 
     var body: some View {
         ZStack(alignment: .top) {
             ZStack(alignment: .top) {
-                GeometryReader { g in
+                if landscape {
+                    landscapeContent
+                }
+                if !landscape {
+                    GeometryReader { g in
                 // 这一列可用高度 = 屏高 - 顶部留白；唱片区按“可用高度 - 下面那一组实测高度”算
                 // 这样无论机型多高，整列都不会超出屏幕（以前超出就被上下各摊一半，看着就是整页被拉伸）
                 let topPad = listenTopPad(insets) + 52
@@ -1504,6 +1653,7 @@ struct ListenNowPlaying: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 22)
                 .padding(.top, topPad)
+                    }
                 }
                 topBar
             }
@@ -1541,6 +1691,82 @@ struct ListenNowPlaying: View {
             // 歌词页翻回唱片页：唱片是重新插进视图树的，repeatForever 的旋转不会自己接着跑
             guard !shown else { return }
             restartSpin()
+        }
+    }
+
+    /// 横屏播放页：左边唱片（或整页歌词），右边歌名、两句歌词、进度、按键。
+    /// 屏幕高度只有 400 出头，所以唱片区做成正方形撑满左半，右边一列从上往下排
+    private var landscapeContent: some View {
+        GeometryReader { g in
+            let padTop: CGFloat = 50
+            let padBottom: CGFloat = 10
+            let side = max(180, min(g.size.height - padTop - padBottom, (g.size.width - 36) * 0.5))
+            HStack(alignment: .center, spacing: 18) {
+                ZStack {
+                    if let song = listen.current {
+                        if showLyrics {
+                            ListenLyricPanel(song: song,
+                                             progress: listen.progress,
+                                             duration: listen.duration,
+                                             onSeek: { t in
+                                                 guard listen.duration > 1 else { return }
+                                                 listen.seek(ratio: min(max(t / listen.duration, 0), 1))
+                                             })
+                                .transition(.opacity.combined(with: .offset(y: 16)))
+                        } else {
+                            disc(song, size: side * 0.82)
+                                .id(song.bvid)
+                                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                        }
+                    } else {
+                        VStack(spacing: 10) {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 30))
+                                .foregroundColor(.white.opacity(0.3))
+                            Text("还没有在放的歌")
+                                .font(.system(size: 13))
+                                .foregroundColor(KTV.dim)
+                        }
+                    }
+                }
+                .frame(width: side, height: side)
+                .animation(.easeInOut(duration: 0.34), value: listen.current?.bvid)
+                .animation(.easeInOut(duration: 0.30), value: showLyrics)
+                .contentShape(Rectangle())
+                .background(GeometryReader { bg in
+                    Color.clear.preference(key: DiscAreaKey.self,
+                                           value: bg.frame(in: .named("listenPage")))
+                })
+                .onPreferenceChange(DiscAreaKey.self) { r in
+                    if r != discArea { discArea = r }
+                }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 20)
+                        .onEnded { v in
+                            // 左边缘起步的横滑是“返回”，别在这儿又翻一次唱片/歌词
+                            guard v.startLocation.x > 24 else { return }
+                            let dx = v.translation.width
+                            let dy = v.translation.height
+                            guard abs(dx) > 45, abs(dx) > abs(dy) * 1.5 else { return }
+                            withAnimation(.easeInOut(duration: 0.30)) {
+                                showLyrics = (dx < 0)
+                            }
+                        }
+                )
+
+                if let song = listen.current {
+                    VStack(spacing: 0) {
+                        previewLyrics(song)
+                        info(song)
+                        progressBar
+                        controls
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, padTop)
+            .padding(.bottom, padBottom)
         }
     }
 
@@ -1733,17 +1959,17 @@ struct ListenNowPlaying: View {
             .buttonStyle(KTVTapStyle())
         }
         .padding(.horizontal, 22)
-        .padding(.top, listenTopPad(insets) + 8)
+        .padding(.top, landscape ? 10 : listenTopPad(insets) + 8)
     }
 
-    private func disc(_ song: Song) -> some View {
-        let size: CGFloat = compact ? 220 : 300
+    private func disc(_ song: Song, size: CGFloat? = nil) -> some View {
+        let s: CGFloat = size ?? (compact ? 220 : 300)
         return ZStack {
-            Circle().fill(Color.black.opacity(0.55)).frame(width: size, height: size)
-            Circle().stroke(Color.white.opacity(0.10), lineWidth: 1).frame(width: size, height: size)
-            Circle().stroke(Color.white.opacity(0.06), lineWidth: 1).frame(width: size * 0.86, height: size * 0.86)
+            Circle().fill(Color.black.opacity(0.55)).frame(width: s, height: s)
+            Circle().stroke(Color.white.opacity(0.10), lineWidth: 1).frame(width: s, height: s)
+            Circle().stroke(Color.white.opacity(0.06), lineWidth: 1).frame(width: s * 0.86, height: s * 0.86)
             CoverImage(urlString: song.cover)
-                .frame(width: size * 0.62, height: size * 0.62)
+                .frame(width: s * 0.62, height: s * 0.62)
                 .clipShape(Circle())
             Circle().fill(Color.white.opacity(0.85)).frame(width: 6, height: 6)
         }
@@ -2326,6 +2552,10 @@ struct ListenTracksPanel: View {
 
     @ObservedObject private var listen = ListenStore.shared
 
+    @Environment(\.verticalSizeClass) private var vSize
+    /// 横屏：屏高只有 400 出头，浮窗不能再按 420 往上报，否则会顶出屏幕
+    private var landscape: Bool { vSize == .compact }
+
     /// 0 原样、1 按歌名、2 按歌手
     @State private var sortMode = 0
     @State private var selecting = false
@@ -2342,6 +2572,8 @@ struct ListenTracksPanel: View {
             }
             .background(RoundedRectangle(cornerRadius: 18).fill(KTV.panel))
             .padding(.horizontal, 10)
+            // 横屏整屏很宽，浮窗别拉成一条长带，收在中段就行
+            .frame(maxWidth: landscape ? 620 : .infinity)
             .padding(.bottom, max(listenBottomPad(insets), 10))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2528,7 +2760,7 @@ struct ListenTracksPanel: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
             }
-            .frame(maxHeight: 420)
+            .frame(maxHeight: landscape ? 186 : 420)
         }
     }
 

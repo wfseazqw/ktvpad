@@ -1,14 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// 屏幕方向开关：听歌模式锁竖屏（不管怎么转手机都保持竖屏），K 歌模式照常横竖屏切换。
+/// 屏幕方向开关：K 歌模式和听歌模式都允许横竖屏切换（听歌模式以前是锁竖屏的，1.20.19 起放开）。
 ///
 /// 真正生效的地方有三处，缺一处都会被系统按旧方向转：
 /// 1. AppDelegate 的 application(_:supportedInterfaceOrientationsFor:) —— 应用级白名单；
 /// 2. 根视图控制器 KTVRootController 的 supportedInterfaceOrientations —— 控制器级白名单；
-/// 3. 切进听歌那一刻如果正横着，得主动请求转回竖屏（否则界面还横着，只是转不动了）。
+/// 3. 需要强制某个方向时，主动请求转过去。
 enum KTVOrientation {
-    /// 当前是否只允许竖屏（听歌模式为 true）
+    /// 是否只允许竖屏（现在两个模式都不锁，留着这个开关以备以后用）
     static var portraitOnly = false
 
     static var mask: UIInterfaceOrientationMask {
