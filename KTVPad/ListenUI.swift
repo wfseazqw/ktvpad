@@ -2961,7 +2961,7 @@ func listenBottomPad(_ insets: EdgeInsets) -> CGFloat {
 /// 横屏时左右两侧要留出来的宽度：灵动岛、屏幕圆角都在这一条上。
 /// 转屏方向不同，灵动岛会落在左边或右边，所以两边都留；量不到安全区就按机型给个保底
 func listenLandscapeSide(_ insets: EdgeInsets) -> CGFloat {
-    let v = max(insets.left, insets.right)
+    let v = max(insets.leading, insets.trailing)
     if v > 1 { return v }
     return UIDevice.current.userInterfaceIdiom == .pad ? 20 : 48
 }

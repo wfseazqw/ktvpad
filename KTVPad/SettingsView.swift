@@ -146,7 +146,7 @@ struct SettingsView: View {
     /// 横竖屏切了以后重新量一遍两侧留白（刚转过去那一下安全区还是旧的，隔一点再量一次）
     private func refreshSidePad() {
         let apply = {
-            if let s = listenWindowInsets() { sidePad = max(s.left, s.right) }
+            if let s = listenWindowInsets() { sidePad = max(s.leading, s.trailing) }
         }
         apply()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: apply)
