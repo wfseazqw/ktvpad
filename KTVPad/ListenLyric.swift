@@ -23,8 +23,9 @@ final class ListenLyric {
     private let lock = NSLock()
 
     /// bvid 里带冒号（ne: / kw:），落盘时换成下划线
+    /// 后缀 v2：旧文件里存的是"酷我歌借来的网易歌词"，改成本源歌词后要让旧缓存失效
     private static func fileKey(_ bvid: String) -> String {
-        bvid.replacingOccurrences(of: ":", with: "_")
+        bvid.replacingOccurrences(of: ":", with: "_") + "_v2"
     }
 
     /// 内存里已解析好的
@@ -69,21 +70,23 @@ final class ListenLyric {
     // MARK: - 网络
 
     private func fetch(_ song: Song) async throws -> [LyricLine] {
-        let rid: String
         switch ListenSource.shared.kind(of: song.bvid) {
         case .netease:
             guard let id = ListenSource.shared.rid(of: song.bvid) else { return [] }
-            rid = id
+            return try await neteaseLyric(id)
         case .kuwo:
-            // 酷我没有现成的歌词接口：拿歌名 + 歌手去网易搜一首，用那首的歌词
-            guard let id = try await neteaseID(title: song.title, artist: song.author) else { return [] }
-            rid = id
+            // 酷我源先用酷我自己的歌词（整秒精度）；取不到再拿歌名 + 歌手去网易借
+            guard let id = ListenSource.shared.rid(of: song.bvid) else { return [] }
+            let own = try await kuwoLyric(id)
+            if !own.isEmpty { return own }
+            guard let nid = try await neteaseID(title: song.title, artist: song.author) else { return [] }
+            return try await neteaseLyric(nid)
         case .bili:
-            // B 站的 author 是 UP 主不是歌手，带上去反而搜不准，只用歌名
+            // B 站没有可用的歌词接口（字幕要 cid + 登录 Cookie，多数音乐视频也没有字幕）
+            // author 是 UP 主不是歌手，带上去反而搜不准，只用歌名
             guard let id = try await neteaseID(title: song.title, artist: "") else { return [] }
-            rid = id
+            return try await neteaseLyric(id)
         }
-        return try await neteaseLyric(rid)
     }
 
     /// 按「歌名 歌手」在网易找最像的那一首
@@ -174,6 +177,39 @@ final class ListenLyric {
             out.append(LyricLine(id: i, time: item.time, text: item.text, trans: tr))
         }
         return out
+    }
+
+    /// 酷我歌词：m.kuwo.cn 的 lrc 接口，time 是秒，没有翻译
+    private func kuwoLyric(_ rid: String) async throws -> [LyricLine] {
+        guard var comp = URLComponents(string: "https://m.kuwo.cn/newh5/singles/songinfoandlrc") else { return [] }
+        comp.queryItems = [URLQueryItem(name: "musicId", value: rid)]
+        guard let url = comp.url else { return [] }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 15
+        req.setValue(ListenSource.userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("https://www.kuwo.cn/", forHTTPHeaderField: "Referer")
+        let (data, _) = try await URLSession.shared.data(for: req)
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let d = obj["data"] as? [String: Any],
+              let list = d["lrclist"] as? [[String: Any]] else { return [] }
+
+        var out: [LyricLine] = []
+        for it in list {
+            var t = -1.0
+            if let n = it["time"] as? NSNumber { t = n.doubleValue }
+            else if let s = it["time"] as? String { t = Double(s) ?? -1 }
+            let text = ((it["lineLyric"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard t >= 0, !text.isEmpty, !ListenLyric.isMeta(text) else { continue }
+            out.append(LyricLine(id: 0, time: floor(t), text: text, trans: ""))
+        }
+        out.sort { $0.time < $1.time }
+        var uniq: [LyricLine] = []
+        for var l in out {
+            if let last = uniq.last, abs(last.time - l.time) < 0.02, last.text == l.text { continue }
+            l.id = uniq.count
+            uniq.append(l)
+        }
+        return uniq
     }
 
     // MARK: - LRC 解析
