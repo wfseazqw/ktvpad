@@ -986,6 +986,10 @@ struct ListenLibraryTab: View {
     @State private var loading = false
     @State private var errorText = ""
     @State private var pending: Song?
+    /// 往上滑加载更多：page 是已经取到的第几页（第一页算 1），noMore 之后不再请求
+    @State private var page = 1
+    @State private var loadingMore = false
+    @State private var noMore = false
 
     @Environment(\.verticalSizeClass) private var vSize
     /// 横屏：整屏 852 宽，列表拉满会一条条横穿全屏，收窄居中
@@ -1131,10 +1135,24 @@ struct ListenLibraryTab: View {
                                 pending = song
                             }
                             .ktvRowIn(i)
+                            // 最后一行露出来 = 滑到底了，往后取下一页
+                            .onAppear {
+                                if song.bvid == songs.last?.bvid {
+                                    loadMore()
+                                }
+                            }
                         }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
+
+                    if loadingMore || noMore {
+                        Text(loadingMore ? "正在加载更多…" : "没有更多了")
+                            .font(.system(size: 11))
+                            .foregroundColor(KTV.dim)
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, 18)
+                    }
                 }
             }
             .pullRefreshBadge()
@@ -1155,6 +1173,11 @@ struct ListenLibraryTab: View {
     private func load(_ kw: String, force: Bool = false) {
         let k = kw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
+
+        // 每次重搜（含下拉刷新）都从第一页开始，翻页状态归零
+        page = 1
+        noMore = false
+        loadingMore = false
 
         // 当天已有结果就直接给，不再发请求；下拉刷新 / 刷新键走 force 重新取
         // 注意：只听歌自己的缓存，绝不去读 K 歌那边的当天搜索缓存
@@ -1182,6 +1205,31 @@ struct ListenLibraryTab: View {
                 self.loading = false
                 self.errorText = error.localizedDescription
             }
+        }
+    }
+
+    /// 往上滑到底：往后翻一页追加；这一页没有新歌就停，不再重复请求
+    private func loadMore() {
+        let k = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !k.isEmpty, !loading, !loadingMore, !noMore, !songs.isEmpty else { return }
+        loadingMore = true
+        let next = page + 1
+        Task { @MainActor in
+            do {
+                let raw = try await ListenSource.shared.search(keyword: k, page: next)
+                let list = await ListenSource.shared.playable(raw)
+                let seen = Set(songs.map { $0.bvid })
+                let fresh = list.filter { !seen.contains($0.bvid) }
+                if fresh.isEmpty {
+                    noMore = true
+                } else {
+                    songs.append(contentsOf: fresh)
+                    page = next
+                }
+            } catch {
+                noMore = true
+            }
+            loadingMore = false
         }
     }
 }
