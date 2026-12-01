@@ -8,8 +8,10 @@ struct SettingsView: View {
     /// 换音源后要立刻反映到这颗三选一上
     @ObservedObject private var listen = ListenStore.shared
 
-    private let sections = ["模式", "播放设置", "全屏", "数据", "说明", "关于"]
+    private let sections = ["通用设置", "说明", "关于"]
     @State private var section = 0
+    @State private var cacheText: String = ""
+    @State private var cacheTip: String = ""
     /// 进设置页时从右边滑进来
     @State private var entered = false
 
@@ -69,6 +71,8 @@ struct SettingsView: View {
                             .buttonStyle(KTVTapStyle())
                         }
                     }
+                    // 三个分区按钮贴左，跟标题、内容左边缘对齐
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                 }
@@ -133,6 +137,7 @@ struct SettingsView: View {
         .offset(x: entered ? 0 : 26)
         .onAppear {
             refreshSidePad()
+            cacheText = computeCacheText()
             guard !entered else { return }
             if UIAccessibility.isReduceMotionEnabled {
                 entered = true
@@ -163,15 +168,104 @@ struct SettingsView: View {
 
             Group {
                 switch section {
-                case 0: modeSection
-                case 1: playSection
-                case 2: fullscreenSection
-                case 3: dataSection
-                case 4: notesSection
+                case 0: generalSection
+                case 1: notesSection
                 default: aboutSection
                 }
             }
         }
+    }
+
+    // MARK: - 通用设置（模式 / 播放设置 / 全屏 归成一组）
+
+    private func groupTitle(_ t: String) -> some View {
+        Text(t)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundColor(KTV.dim)
+            .padding(.top, 18)
+    }
+
+    private var groupDivider: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.07))
+            .frame(height: 1)
+            .padding(.vertical, 4)
+    }
+
+    private var generalSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            groupTitle("模式")
+            modeSection
+            groupDivider
+            groupTitle("播放设置")
+            playSection
+            groupDivider
+            groupTitle("全屏")
+            fullscreenSection
+            groupDivider
+            cacheRow
+        }
+    }
+
+    /// 清理缓存：封面图走系统 URLCache，歌词 / 音轨 / 分离结果在 Caches 下，搜索结果是 UserDefaults
+    private var cacheRow: some View {
+        row("清理缓存", detail: cacheTip.isEmpty
+                ? "封面图、歌词、音轨、搜索结果缓存，共 \(cacheText)"
+                : cacheTip) {
+            Button {
+                clearAllCaches()
+            } label: {
+                Text("清理")
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(KTV.card))
+                    .foregroundColor(.white.opacity(0.8))
+            }
+            .buttonStyle(KTVTapStyle())
+        }
+        .padding(.top, 16)
+    }
+
+    private var cacheDirs: [String] { ["ktv.lyric", "ktv-audio", "KTVSep"] }
+
+    private func computeCacheText() -> String {
+        let fm = FileManager.default
+        var total: Int64 = 0
+        if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            for sub in cacheDirs {
+                let dir = caches.appendingPathComponent(sub, isDirectory: true)
+                guard let en = fm.enumerator(at: dir,
+                                             includingPropertiesForKeys: [.fileSizeKey],
+                                             options: [],
+                                             errorHandler: nil) else { continue }
+                for case let f as URL in en {
+                    total += Int64((try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                }
+            }
+        }
+        total += Int64(URLCache.shared.currentDiskUsage) + Int64(URLCache.shared.currentMemoryUsage)
+        if total < 1024 {
+            return "\(total) B"
+        }
+        if total < 1024 * 1024 {
+            return "\(total / 1024) KB"
+        }
+        return String(format: "%.1f MB", Double(total) / 1048576.0)
+    }
+
+    private func clearAllCaches() {
+        let fm = FileManager.default
+        if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            for sub in cacheDirs {
+                try? fm.removeItem(at: caches.appendingPathComponent(sub, isDirectory: true))
+            }
+        }
+        URLCache.shared.removeAllCachedResponses()
+        SearchCache.shared.clear()
+        cacheText = computeCacheText()
+        cacheTip = "已清理"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { cacheTip = "" }
     }
 
     // MARK: - 模式
@@ -285,32 +379,6 @@ struct SettingsView: View {
         .padding(.top, 16)
     }
 
-    // MARK: - 数据
-
-    private var dataSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            row("收藏", detail: "\(lib.favorites.count) 首") {
-                Button("清空") { lib.clearFavorites() }
-                    .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.6))
-                    .buttonStyle(KTVTapStyle())
-            }
-            row("最近唱过", detail: "\(lib.history.count) 首") {
-                Button("清空") { lib.clearHistory() }
-                    .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.6))
-                    .buttonStyle(KTVTapStyle())
-            }
-            row("已点列表", detail: "\(store.queue.count) 首") {
-                Button("清空待唱") { store.clearPending() }
-                    .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.6))
-                    .buttonStyle(KTVTapStyle())
-            }
-        }
-        .padding(.top, 16)
-    }
-
     // MARK: - 说明（每个板块怎么用、哪些容易忽略）
 
     private var notesSection: some View {
@@ -324,7 +392,7 @@ struct SettingsView: View {
                 "点一首歌就是「点歌」，进已点列表。",
                 "底部播放条那一排键：暂停 / 继续、重唱、切歌、切伴奏、静音、调音、收藏、已点、全屏（屏幕窄的时候这一排可以左右滑）。「调音」面板里是音量和音调，各一对 －＋，能整首升降半音。",
                 "★ 伴奏键会按当前这首变：原唱版显示「切伴奏」，伴奏版显示「切原唱」，已经在伴奏里显示「还原人声」。点「切伴奏」会先让你选方式：「人声消除」左右声道相消、秒切，但会漏一点人声；「人声分离」在本机把原唱音轨拆成人声和伴奏，最干净，第一次要算一会儿（先下 28MB 的模型，之后离线能用）。",
-                "★ 设置 → 播放设置里「自动准备伴奏」开着，会把已点列表里后面三首提前分离好，轮到它直接是伴奏；只想听歌就关掉，省电。分离出来的伴奏只留最近 6 首。",
+                "★ 设置 → 通用设置 → 播放设置里「自动准备伴奏」开着，会把已点列表里后面三首提前分离好，轮到它直接是伴奏；只想听歌就关掉，省电。分离出来的伴奏只留最近 6 首。",
                 "★ 已点列表里点某一首，会弹出「播放 / 下一首播放 / 删除」，插队用「下一首播放」。",
                 "★ 全屏之后轻点一下屏幕就回到点歌界面，歌不会停。",
                 "右上角「设置」「去听歌」随时换另一套界面。"
@@ -348,9 +416,8 @@ struct SettingsView: View {
             noteCard("通用", [
                 "换模式时两个播放器各自独立，切过去时另一边正在放的歌会先停。",
                 "★ 设置里「自动播放」开着：进 K 歌接着唱已点列表那首，进听歌接着放上次那首。",
-                "★ 听歌曲库在「设置 → 模式 → 听歌模式 · 音乐源」换（酷我 / 网易云 / B 站），换的当下会清空正在放的歌和播放列表。",
+                "★ 听歌曲库在「设置 → 通用设置 → 模式 → 听歌模式 · 音乐源」换（酷我 / 网易云 / B 站），换的当下会清空正在放的歌和播放列表。",
                 "★ 退到后台、锁屏也会继续放。",
-                "「设置 → 数据」可一键清空收藏 / 最近 / 已点。",
                 "「设置 → 关于」有版本号、本版更新说明和作者二维码。"
             ])
         }
