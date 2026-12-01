@@ -12,6 +12,8 @@ final class FeedModel: ObservableObject {
     private var page = 1
     private var token = UUID()
     private var loadingMore = false
+    /// 翻到没有新歌了：之后不再往后请求
+    private var noMore = false
     /// 这一轮是按伴奏/原唱/不限 哪个搜的，翻页时给结果打同样的标记
     private var lastType = 2
     /// 没加“伴奏/原唱”后缀的原始关键词，下拉刷新重搜时用
@@ -37,6 +39,7 @@ final class FeedModel: ObservableObject {
         errorText = nil
         hasRun = true
         loadingMore = false
+        noMore = false
         isLoading = false
 
         // 当天已经搜过这个关键词：直接用本机缓存，不再发请求
@@ -87,25 +90,30 @@ final class FeedModel: ObservableObject {
     }
 
     func loadMore() {
-        guard hasRun, !isLoading, !loadingMore, !songs.isEmpty, page < 5 else { return }
+        guard hasRun, !isLoading, !loadingMore, !songs.isEmpty, !noMore else { return }
         loadingMore = true
-        page += 1
+        let next = page + 1
         let kw = keyword
         let t = token
 
         Task { @MainActor in
             do {
-                let list = try await BiliService.shared.search(keyword: kw, page: self.page)
+                let list = try await BiliService.shared.search(keyword: kw, page: next)
                 guard self.token == t else { return }
                 let exists = Set(self.songs.map { $0.bvid })
                 let more = FeedModel.tagged(FeedModel.playable(list), type: self.lastType)
                     .filter { !exists.contains($0.bvid) }
-                self.songs.append(contentsOf: more)
+                if more.isEmpty {
+                    // 这一页是空的、或者全是前面已加载的重复：到底了
+                    self.noMore = true
+                } else {
+                    self.songs.append(contentsOf: more)
+                    self.page = next
+                }
                 self.loadingMore = false
             } catch {
                 guard self.token == t else { return }
                 self.loadingMore = false
-                self.page = max(1, self.page - 1)
             }
         }
     }
