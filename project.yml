@@ -40,7 +40,7 @@ targets:
         CFBundleDisplayName: 随心K
         CFBundleName: 随心K
         CFBundleShortVersionString: "1.20.25"
-        CFBundleVersion: "137"
+        CFBundleVersion: "138"
         LSRequiresIPhoneOS: true
         # 没有这一项，App 一进后台就被系统挂起：听歌 / 唱到一半声音直接断
         UIBackgroundModes:

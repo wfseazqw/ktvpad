@@ -423,6 +423,10 @@ struct ListenRootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // 安全区只让一次：整层铺到物理屏幕，顶部/底部留白统一交给 listenTopPad / listenBottomPad。
+        // 否则 SwiftUI 先按系统安全区避让 44pt + 34pt，代码里再按同一组值加一遍 padding，
+        // 大屏机上就是上下各一大块黑边（XR 实测顶部多 44pt、底部多 34pt）。
+        .ignoresSafeArea()
         .background(KTVBackdrop())
         .onAppear {
             refreshInsets()
