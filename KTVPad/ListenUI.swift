@@ -107,16 +107,28 @@ private struct ModeSwitchHost: View {
     @EnvironmentObject var store: QueueStore
     @Binding var ready: Bool
 
-    private var screenW: CGFloat { UIScreen.main.bounds.width }
+    /// 窗口真实宽度（横屏时 UIScreen.main.bounds 不再可信，问题就在这里）
+    private var windowW: CGFloat {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let win = scene?.windows.first(where: { $0.isKeyWindow }) ?? scene?.windows.first
+        let w = win?.bounds.width ?? UIScreen.main.bounds.width
+        return max(w, 1)
+    }
 
     var body: some View {
-        ZStack {
-            RootView()
-                .offset(x: store.listenMode ? -screenW : 0)
-            ListenRootView()
-                .offset(x: store.listenMode ? 0 : screenW)
+        // 整屏位移的宽度必须按“真实屏幕宽度”算：UIScreen.main.bounds 在新系统上转横屏后仍报竖屏宽度（如 402），
+        // 用它做偏移会让两栋楼各露一半，横屏就出现「K 歌和听歌并排」
+        GeometryReader { geo in
+            let w = max(geo.size.width, windowW)
+            ZStack(alignment: .topLeading) {
+                RootView()
+                    .offset(x: store.listenMode ? -w : 0)
+                ListenRootView()
+                    .offset(x: store.listenMode ? 0 : w)
+            }
+            .frame(width: w, alignment: .topLeading)
+            .animation(ready ? .easeInOut(duration: 0.32) : nil, value: store.listenMode)
         }
-        .animation(ready ? .easeInOut(duration: 0.32) : nil, value: store.listenMode)
     }
 }
 
@@ -1634,6 +1646,8 @@ struct ListenNowPlaying: View {
     @State private var insets = EdgeInsets()
     /// 右滑返回时整页跟着手指走，松手不到阈值就弹回
     @State private var backOffset: CGFloat = 0
+    /// 本页实际宽度（右滑返回要按它滑出去，不能用 UIScreen：横屏下会拿到竖屏宽度）
+    @State private var pageW: CGFloat = 0
     @State private var leavingBack = false
     /// 唱片下面那两句歌词：当前一句 + 下一句
     @State private var previewLines: [LyricLine] = []
@@ -1760,6 +1774,12 @@ struct ListenNowPlaying: View {
             .simultaneousGesture(pageSwipe)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // 量一下本页真实宽度，右滑返回按它滑出去（横屏不能用 UIScreen 的宽度）
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { if g.size.width > 1 { pageW = g.size.width } }
+                .onChange(of: g.size.width) { w in if w > 1 { pageW = w } }
+        })
         // 背景必须是 background，不能当 ZStack 里的兄弟节点：兄弟节点带 ignoresSafeArea 会被撑成整屏高，
         // 把这一页的尺寸顶出可用区域，结果底部“首页/我的”那条被挤出屏幕；background 不参与尺寸计算，
         // 而且挂在偏移层外面，页面右滑时它不动，模糊封面不会每帧重画
@@ -2000,7 +2020,7 @@ struct ListenNowPlaying: View {
                 let dx = v.translation.width
                 // 只认横向：上下滑是切歌，别把整页跟着挪一下
                 guard dx > 0, dx >= abs(v.translation.height) * 1.6 else { return }
-                backOffset = max(0, min(dx, UIScreen.main.bounds.width))
+                backOffset = max(0, min(dx, pageW > 1 ? pageW : UIScreen.main.bounds.width))
             }
             .onEnded { v in
                 guard !leavingBack, v.startLocation.x < 44 else { return }
