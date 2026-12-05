@@ -39,8 +39,8 @@ targets:
       properties:
         CFBundleDisplayName: 随心K
         CFBundleName: 随心K
-        CFBundleShortVersionString: "1.20.28"
-        CFBundleVersion: "140"
+        CFBundleShortVersionString: "1.20.29"
+        CFBundleVersion: "141"
         LSRequiresIPhoneOS: true
         # 没有这一项，App 一进后台就被系统挂起：听歌 / 唱到一半声音直接断
         UIBackgroundModes:
@@ -67,7 +67,6 @@ targets:
         NSPhotoLibraryUsageDescription: 用于选择封面图片（暂未使用）
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
-
 
 
 

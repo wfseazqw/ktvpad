@@ -800,8 +800,9 @@ struct ListenRootView: View {
                       spacing: landscape ? 8 : 14) {
                 ForEach(ListenCardData.all) { card in
                     Button { openList(card.keyword) } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            // 宽度由格子给、高度钉死：图片放在 overlay 里再裁，不许它自己报尺寸把格子撑开
+                        // 标题与副标题压在封面图上（不再在图下占两行），封面上的单字大字已去掉
+                        ZStack(alignment: .bottomLeading) {
+                            // 高度钉死、图片走 overlay：不许图自己报尺寸把格子撑开
                             Color.clear
                                 .frame(height: imgH)
                                 .overlay {
@@ -809,33 +810,28 @@ struct ListenRootView: View {
                                         .resizable()
                                         .scaledToFill()
                                 }
-                                // 左下角压深一点，字才看得清
                                 .overlay {
-                                    LinearGradient(colors: [Color.black.opacity(0.6),
-                                                            Color.black.opacity(0.06)],
-                                                   startPoint: .bottomLeading,
-                                                   endPoint: .topTrailing)
+                                    LinearGradient(stops: [.init(color: .clear, location: 0.30),
+                                                           .init(color: Color.black.opacity(0.80), location: 1.0)],
+                                                   startPoint: .top, endPoint: .bottom)
                                 }
-                                .overlay(alignment: .bottomLeading) {
-                                    Text(card.mark)
-                                        .font(.system(size: compact ? 19 : 24, weight: .heavy))
-                                        .foregroundColor(.white)
-                                        .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 2)
-                                        .padding(9)
-                                }
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                                .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 3)
-
-                            Text(card.title)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(.white)
-                                .lineLimit(1)
-                            Text(card.sub)
-                                .font(.system(size: 9))
-                                .foregroundColor(KTV.dim)
-                                .lineLimit(1)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(card.title)
+                                    .font(.system(size: compact ? 11 : 12, weight: .medium))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                                    .shadow(color: Color.black.opacity(0.70), radius: 2, x: 0, y: 1)
+                                Text(card.sub)
+                                    .font(.system(size: compact ? 8 : 9))
+                                    .foregroundColor(.white.opacity(0.78))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 7)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 3)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(KTVTapStyle())

@@ -1686,55 +1686,47 @@ struct PlaylistView: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: compact ? 10 : 14), count: compact ? 2 : 5), spacing: compact ? 14 : 18) {
                     ForEach(PlaylistData.items) { item in
                         Button { onRun(item.keyword) } label: {
-                            VStack(alignment: .leading, spacing: 7) {
-                                ZStack(alignment: .bottomLeading) {
-                                    Color.clear
-                                    Image(item.cover)
-                                        .resizable()
-                                        .scaledToFill()
-                                    LinearGradient(colors: [Color.black.opacity(0.62), Color.clear],
-                                                   startPoint: .bottom, endPoint: .top)
-                                        .frame(height: 66)
-                                        .frame(maxHeight: .infinity, alignment: .bottom)
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "music.note")
-                                            .font(.system(size: 7, weight: .bold))
-                                        Text("随心K")
-                                            .font(.system(size: 9, weight: .medium))
-                                    }
-                                    .foregroundColor(.white.opacity(0.92))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 3)
-                                    .background(Capsule().fill(Color.black.opacity(0.32)))
-                                    .padding(8)
-                                }
-                                .aspectRatio(1, contentMode: .fit)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 9))
-                                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.06), lineWidth: 1))
-
-                                Text(item.title)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundColor(.white)
-                                    .lineLimit(1)
-
-                                HStack(spacing: 5) {
-                                    ForEach(0..<min(2, item.tags.count), id: \.self) { idx in
-                                        Text(item.tags[idx])
-                                            .font(.system(size: 9))
-                                            .lineLimit(1)
-                                            .padding(.horizontal, 5)
-                                            .padding(.vertical, 2)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 3)
-                                                    .fill(idx == 0 ? Color(red: 1.0, green: 0.55, blue: 0.22).opacity(0.16)
-                                                                   : Color(red: 0.62, green: 0.45, blue: 1.0).opacity(0.18))
-                                            )
-                                            .foregroundColor(idx == 0 ? Color(red: 1.0, green: 0.66, blue: 0.38)
-                                                                      : Color(red: 0.74, green: 0.62, blue: 1.0))
+                            // 歌单名与标签压在封面上（不再在图下方单起两行），封面上的「随心K」角标已去掉
+                            ZStack(alignment: .bottomLeading) {
+                                Color.clear
+                                Image(item.cover)
+                                    .resizable()
+                                    .scaledToFill()
+                                LinearGradient(colors: [Color.black.opacity(0.72), Color.clear],
+                                               startPoint: .bottom, endPoint: .top)
+                                    .frame(height: 78)
+                                    .frame(maxHeight: .infinity, alignment: .bottom)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(item.title)
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundColor(.white)
+                                        .lineLimit(1)
+                                        .shadow(color: Color.black.opacity(0.70), radius: 2, x: 0, y: 1)
+                                    HStack(spacing: 5) {
+                                        ForEach(0..<min(2, item.tags.count), id: \.self) { idx in
+                                            Text(item.tags[idx])
+                                                .font(.system(size: 9))
+                                                .lineLimit(1)
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 2)
+                                                .background(
+                                                    RoundedRectangle(cornerRadius: 3)
+                                                        .fill(idx == 0
+                                                              ? Color(red: 0.165, green: 0.071, blue: 0.0).opacity(0.36)
+                                                              : Color(red: 0.106, green: 0.059, blue: 0.2).opacity(0.36))
+                                                )
+                                                .foregroundColor(idx == 0 ? Color(red: 1.0, green: 0.66, blue: 0.38)
+                                                                          : Color(red: 0.74, green: 0.62, blue: 1.0))
+                                        }
                                     }
                                 }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 8)
                             }
+                            .aspectRatio(1, contentMode: .fit)
+                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.06), lineWidth: 1))
                         }
                         .buttonStyle(KTVTapStyle())
                     }
